@@ -1,14 +1,48 @@
 import { assert } from "chai";
 import {
+  bindMathEquationReferences,
   enableEquationReferencePreview,
   getMathEquationNumber,
+  getMathEquationNumbers,
   isEquationReferenceContext,
 } from "../src/modules/ui/chat-panel/MathFormulaPreview.ts";
+
+class PreviewText {
+  readonly nodeType = 3;
+  parentElement: PreviewElement | null = null;
+  get parentNode(): PreviewElement | null {
+    return this.parentElement;
+  }
+
+  constructor(
+    readonly ownerDocument: PreviewDocument,
+    public data: string,
+  ) {}
+
+  get textContent(): string {
+    return this.data;
+  }
+
+  get isConnected(): boolean {
+    return !!this.parentElement?.isConnected;
+  }
+}
+
+class PreviewFragment {
+  readonly children: Array<PreviewElement | PreviewText> = [];
+
+  appendChild<T extends PreviewElement | PreviewText>(child: T): T {
+    this.children.push(child);
+    return child;
+  }
+}
+
+type PreviewChild = PreviewElement | PreviewText;
 
 class PreviewElement {
   readonly style: Record<string, string> = {};
   readonly attributes = new Map<string, string>();
-  readonly children: PreviewElement[] = [];
+  readonly children: PreviewChild[] = [];
   parentElement: PreviewElement | null = null;
   id = "";
 
@@ -18,6 +52,16 @@ class PreviewElement {
   ) {}
 
   readonly nodeType = 1;
+  get parentNode(): PreviewElement | null {
+    return this.parentElement;
+  }
+  get textContent(): string {
+    return this.children.map((child) => child.textContent).join("");
+  }
+  set textContent(value: string) {
+    this.children.length = 0;
+    if (value) this.appendChild(new PreviewText(this.ownerDocument, value));
+  }
   get isConnected(): boolean {
     return (
       this === this.ownerDocument.documentElement ||
@@ -33,36 +77,81 @@ class PreviewElement {
   removeAttribute(key: string): void {
     this.attributes.delete(key);
   }
-  appendChild(child: PreviewElement): PreviewElement {
+  appendChild<T extends PreviewChild>(child: T): T {
     child.parentElement = this;
     this.children.push(child);
     return child;
+  }
+  replaceChild(
+    replacement: PreviewFragment | PreviewChild,
+    target: PreviewChild,
+  ): void {
+    const index = this.children.indexOf(target);
+    if (index === -1) return;
+    target.parentElement = null;
+    const inserted =
+      replacement instanceof PreviewFragment
+        ? replacement.children
+        : [replacement];
+    for (const child of inserted) child.parentElement = this;
+    this.children.splice(index, 1, ...inserted);
   }
   remove(): void {
     const siblings = this.parentElement?.children;
     if (siblings) siblings.splice(siblings.indexOf(this), 1);
     this.parentElement = null;
   }
-  contains(element: PreviewElement): boolean {
+  contains(element: PreviewChild): boolean {
     return (
-      element === this || this.children.some((child) => child.contains(element))
+      element === this ||
+      this.children.some(
+        (child) =>
+          child === element ||
+          (child instanceof PreviewElement && child.contains(element)),
+      )
     );
   }
+  private matchesSelector(selector: string): boolean {
+    const part = selector.trim();
+    if (part.startsWith("[") && part.endsWith("]")) {
+      return this.attributes.has(part.slice(1, -1));
+    }
+    return this.tagName.toLowerCase() === part.toLowerCase();
+  }
   closest(selector: string): PreviewElement | null {
-    if (this.attributes.has(selector.slice(1, -1))) return this;
+    const parts = selector.split(",");
+    if (parts.some((part) => this.matchesSelector(part))) return this;
     return this.parentElement?.closest(selector) ?? null;
   }
   querySelector(tag: string): PreviewElement | null {
     for (const child of this.children) {
+      if (!(child instanceof PreviewElement)) continue;
       if (child.tagName === tag) return child;
       const found = child.querySelector(tag);
       if (found) return found;
     }
     return null;
   }
+  querySelectorAll(selector: string): PreviewElement[] {
+    const result: PreviewElement[] = [];
+    const parts = selector.split(",");
+    const visit = (node: PreviewElement): void => {
+      for (const child of node.children) {
+        if (!(child instanceof PreviewElement)) continue;
+        if (parts.some((part) => child.matchesSelector(part)))
+          result.push(child);
+        visit(child);
+      }
+    };
+    visit(this);
+    return result;
+  }
   cloneNode(): PreviewElement {
     const clone = new PreviewElement(this.ownerDocument, this.tagName);
-    for (const child of this.children) clone.appendChild(child.cloneNode());
+    for (const child of this.children) {
+      if (child instanceof PreviewElement) clone.appendChild(child.cloneNode());
+      else clone.appendChild(new PreviewText(this.ownerDocument, child.data));
+    }
     return clone;
   }
   getBoundingClientRect() {
@@ -112,6 +201,62 @@ class PreviewDocument {
   createElementNS(_namespace: string, tag: string): PreviewElement {
     return new PreviewElement(this, tag);
   }
+  createTextNode(data: string): PreviewText {
+    return new PreviewText(this, data);
+  }
+  createDocumentFragment(): PreviewFragment {
+    return new PreviewFragment();
+  }
+  createTreeWalker(root: PreviewElement, whatToShow: number) {
+    const nodes: PreviewText[] = [];
+    const visit = (node: PreviewElement): void => {
+      for (const child of node.children) {
+        if (child instanceof PreviewText && (whatToShow & 4) !== 0) {
+          nodes.push(child);
+        } else if (child instanceof PreviewElement) {
+          visit(child);
+        }
+      }
+    };
+    visit(root);
+    let index = -1;
+    return {
+      nextNode: (): PreviewText | null => {
+        index++;
+        return nodes[index] ?? null;
+      },
+    };
+  }
+  createRange() {
+    let container: PreviewElement | null = null;
+    let endNode: PreviewChild | null = null;
+    return {
+      selectNodeContents: (node: PreviewElement) => {
+        container = node;
+      },
+      setEnd: (node: PreviewChild, _offset: number) => {
+        endNode = node;
+      },
+      toString: (): string => {
+        if (!container) return "";
+        let text = "";
+        let stopped = false;
+        const visit = (node: PreviewElement): void => {
+          for (const child of node.children) {
+            if (stopped) return;
+            if (child === endNode) {
+              stopped = true;
+              return;
+            }
+            if (child instanceof PreviewText) text += child.data;
+            else visit(child);
+          }
+        };
+        visit(container);
+        return text;
+      },
+    };
+  }
   addEventListener(type: string, listener: (event: any) => void): void {
     const list = this.listeners.get(type) || [];
     list.push(listener);
@@ -127,7 +272,9 @@ class PreviewDocument {
   }
   get preview(): PreviewElement | undefined {
     return this.body.children.find(
-      (node) => node.id === "paperchat-math-formula-preview",
+      (node): node is PreviewElement =>
+        node instanceof PreviewElement &&
+        node.id === "paperchat-math-formula-preview",
     );
   }
   source(): PreviewElement {
@@ -356,8 +503,45 @@ describe("equation reference hover preview", function () {
       ]) {
         assert.isTrue(isEquationReferenceContext(prefix), prefix);
       }
-      for (const prefix of ["样式", "范式", "款式", "程式", "仪式"]) {
+      for (const prefix of [
+        "样式",
+        "范式",
+        "款式",
+        "程式",
+        "仪式",
+        "因式",
+        "合成式",
+        "中式",
+        "正式",
+        "形式",
+        "方式",
+        "模式",
+        "格式",
+      ]) {
         assert.isFalse(isEquationReferenceContext(prefix), prefix);
+      }
+    });
+
+    it("recognizes range, list, and scientific Chinese/English equation transitions", function () {
+      for (const prefix of [
+        "其中，从式 (1a) 到式",
+        "其中，从式 (1a) 到式 ",
+        "从式 (1a) 至式",
+        "在式 ",
+        "式 (1a)、式 ",
+        "式 (1a)–式 ",
+        "式 (1a) 或式 ",
+        "由不等式 ",
+        "递推式 ",
+        "Eqn. ",
+        "Eqs. (1a) to ",
+        "Equations (1a), (1b), and ",
+        "联立式 ",
+        "可得式 ",
+        "而式 ",
+        "则式 ",
+      ]) {
+        assert.isTrue(isEquationReferenceContext(prefix), prefix);
       }
     });
 
@@ -373,6 +557,77 @@ describe("equation reference hover preview", function () {
         getMathEquationNumber(String.raw`a=b\quad\text{(12)}`),
         "12",
       );
+    });
+
+    it("extracts multiple equation numbers including full-width parens and aligned lines", function () {
+      assert.deepEqual(
+        getMathEquationNumbers(
+          String.raw`\begin{align} p(f|y) &= \dots \tag{1a} \\ &\propto p(y|f)p(f) \tag{1b} \end{align}`,
+        ),
+        ["1a", "1b"],
+      );
+      assert.deepEqual(
+        getMathEquationNumbers(
+          String.raw`\begin{gather} a = b \tag{（1a）} \\ c = d \tag*{(1b)} \end{gather}`,
+        ),
+        ["1a", "1b"],
+      );
+      assert.deepEqual(
+        getMathEquationNumbers(
+          String.raw`\begin{aligned} a &= b \qquad (1a) \\ c &= d \quad \text{（1b）} \end{aligned}`,
+        ),
+        ["1a", "1b"],
+      );
+      assert.deepEqual(
+        getMathEquationNumbers(String.raw`a = b \quad (1) + c`),
+        [],
+      );
+    });
+
+    it("binds both (1a) and （1b） references in Chinese transitions to multi-tag formulas", function () {
+      const root = doc.body.appendChild(new PreviewElement(doc, "div"));
+      root.setAttribute("data-theme", "light");
+      const formula = root.appendChild(new PreviewElement(doc, "div"));
+      formula.setAttribute("data-equation-number", "1a 1b");
+      formula.appendChild(new PreviewElement(doc, "math"));
+
+      const paragraph = root.appendChild(new PreviewElement(doc, "p"));
+      paragraph.textContent =
+        "其中，从式 (1a) 到式 （1b）用到贝叶斯公式，省略了与 f 无关的项。";
+
+      bindMathEquationReferences(root as unknown as HTMLElement);
+
+      const refs = root.querySelectorAll("[data-equation-reference]");
+      assert.equal(refs.length, 2);
+      assert.equal(refs[0].textContent, "(1a)");
+      assert.equal(refs[0].getAttribute("data-equation-reference"), "1a");
+      assert.equal(refs[1].textContent, "（1b）");
+      assert.equal(refs[1].getAttribute("data-equation-reference"), "1b");
+
+      doc.emit("focusin", refs[1]);
+      assert.isDefined(doc.preview);
+      assert.equal(doc.preview!.children[0].tagName, "math");
+      assert.equal(refs[1].getAttribute("aria-describedby"), doc.preview!.id);
+    });
+
+    it("skips ambiguous duplicate equation numbers while keeping unique ones", function () {
+      const root = doc.body.appendChild(new PreviewElement(doc, "div"));
+      root.setAttribute("data-theme", "light");
+      const first = root.appendChild(new PreviewElement(doc, "div"));
+      first.setAttribute("data-equation-number", "1a");
+      first.appendChild(new PreviewElement(doc, "math"));
+      const second = root.appendChild(new PreviewElement(doc, "div"));
+      second.setAttribute("data-equation-number", "1a 1b");
+      second.appendChild(new PreviewElement(doc, "math"));
+
+      const paragraph = root.appendChild(new PreviewElement(doc, "p"));
+      paragraph.textContent = "其中，从式 (1a) 到式 （1b）用到贝叶斯公式。";
+
+      bindMathEquationReferences(root as unknown as HTMLElement);
+
+      const refs = root.querySelectorAll("[data-equation-reference]");
+      assert.equal(refs.length, 1);
+      assert.equal(refs[0].getAttribute("data-equation-reference"), "1b");
     });
 
     it("does not infer labels from function arguments or ordinary numbers", function () {

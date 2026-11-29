@@ -7,9 +7,9 @@ const installedDocuments = new WeakSet<Document>();
 const SOURCE_SELECTOR = "[data-math-preview-source]";
 const PREVIEW_ID = "paperchat-math-formula-preview";
 const referenceTargets = new WeakMap<HTMLElement, HTMLElement>();
-const EQUATION_NUMBER = "(?:[A-Za-z]\\.)?\\d+(?:\\.\\d+)*[A-Za-z]?";
+const EQUATION_NUMBER = "(?:[A-Za-z]\\.?)?\\d+(?:\\.\\d+)*[A-Za-z]?";
 const EQUATION_REFERENCE_PREFIX = new RegExp(
-  `(?:公式|方程(?:式)?|等式|表达式|算式|式子|\\beq(?:uation)?s?\\.?|(?:^|[\\s:：，,；;。！？!?（(]|如|由|见|从|按|用|的|下|上|即|是|为|此|故|将|把|对|于|与|及|和|该|本|其|根据|通过|结合|代入|参照|参考|利用|依据)式)\\s*(?:[（(]\\s*${EQUATION_NUMBER}\\s*[)）]\\s*(?:[,，、\\-–—~～]|\\b(?:and|or)\\b|和|及|与|至|到)\\s*)*$`,
+  `(?:公式|方程(?:式)?|(?:不|恒)?等式|表达式|算式|式子|(?:递推|关系|解析|近似|展开|定义|约束|目标|判别)式|\\beq(?:uation|n)?s?\\.?|(?:^|[\\s:：，,、；;。！？!?（(【\\[「『“"‘'《\\-–—~～/]|如|由|见|从|按|用|的|下|上|即|是|为|此|故|将|把|对|于|与|及|和|该|本|其|到|至|在|或|而|则|且|但|若|使|令|以|经|向|据|依|同|看|得|有|取|记|根据|通过|结合|代入|带入|参照|参考|利用|依据|联立|采用|引入|满足|符合|对应|对比|相比|比较|写成|写作|记作|称作|给出|参阅|遵循|沿用|推出)式)\\s*(?:[（(]\\s*${EQUATION_NUMBER}\\s*[)）]\\s*(?:[,，、]\\s*(?:\\b(?:and|or)\\b|和|及|与|或)?|[\\-–—~～]|\\b(?:and|or|to)\\b|和|及|与|或|至|到)\\s*)*$`,
   "i",
 );
 
@@ -19,17 +19,38 @@ export function isEquationReferenceContext(prefix: string): boolean {
 }
 
 /** Only explicit labels count; f(12) must not be mistaken for equation 12. */
+export function getMathEquationNumbers(latex: string): string[] {
+  const numbers: string[] = [];
+  const seen = new Set<string>();
+  const add = (value: string): void => {
+    const normalized = value.toLowerCase();
+    if (seen.has(normalized)) return;
+    seen.add(normalized);
+    numbers.push(normalized);
+  };
+
+  const tagPattern = new RegExp(
+    `\\\\tag\\*?\\s*\\{\\s*[（(]?\\s*(${EQUATION_NUMBER})\\s*[)）]?\\s*\\}`,
+    "g",
+  );
+  for (const match of latex.matchAll(tagPattern)) {
+    add(match[1]);
+  }
+  if (numbers.length > 0) return numbers;
+
+  const trailingPattern = new RegExp(
+    `\\\\(?:qquad|quad|hfill)\\s*(?:\\\\text\\s*\\{)?\\s*[（(]\\s*(${EQUATION_NUMBER})\\s*[)）]\\s*\\}?(?=\\s*(?:\\\\\\\\(?:\\[[^\\]]*\\])?|\\\\end\\s*\\{[^}]+\\}|$))`,
+    "g",
+  );
+  for (const match of latex.matchAll(trailingPattern)) {
+    add(match[1]);
+  }
+  return numbers;
+}
+
+/** Return the first explicit equation number if present. */
 export function getMathEquationNumber(latex: string): string | null {
-  const tag = latex.match(
-    new RegExp(`\\\\tag\\*?\\s*\\{\\s*\\(?(${EQUATION_NUMBER})\\)?\\s*\\}`),
-  );
-  if (tag) return tag[1].toLowerCase();
-  const trailing = latex.match(
-    new RegExp(
-      `\\\\(?:qquad|quad|hfill)\\s*(?:\\\\text\\s*\\{)?\\s*\\((${EQUATION_NUMBER})\\)\\s*\\}?\\s*$`,
-    ),
-  );
-  return trailing?.[1].toLowerCase() ?? null;
+  return getMathEquationNumbers(latex)[0] ?? null;
 }
 
 /** Bind references only to numbered formulas in this rendered answer. */
@@ -41,9 +62,14 @@ export function bindMathEquationReferences(root: HTMLElement): void {
   root
     .querySelectorAll<HTMLElement>("[data-equation-number]")
     .forEach((node) => {
-      const number = node.getAttribute("data-equation-number")!;
-      if (equations.has(number)) ambiguous.add(number);
-      else equations.set(number, node);
+      const raw = node.getAttribute("data-equation-number") || "";
+      const numbers = new Set(
+        raw.trim().toLowerCase().split(/\s+/).filter(Boolean),
+      );
+      for (const number of numbers) {
+        if (equations.has(number)) ambiguous.add(number);
+        else equations.set(number, node);
+      }
     });
   for (const number of ambiguous) equations.delete(number);
   if (equations.size === 0) return;
@@ -77,6 +103,7 @@ export function bindMathEquationReferences(root: HTMLElement): void {
     let match: RegExpExecArray | null;
     let start = 0;
     const fragment = doc.createDocumentFragment();
+    const pending: Array<{ reference: HTMLElement; target: HTMLElement }> = [];
     while ((match = pattern.exec(text.data))) {
       const target = equations.get(match[1].toLowerCase());
       if (
@@ -93,13 +120,16 @@ export function bindMathEquationReferences(root: HTMLElement): void {
       const reference = doc.createElementNS(HTML_NS, "span") as HTMLElement;
       reference.textContent = match[0];
       reference.setAttribute("data-equation-reference", match[1]);
-      enableEquationReferencePreview(reference, target);
+      pending.push({ reference, target });
       fragment.appendChild(reference);
       start = pattern.lastIndex;
     }
     if (start > 0) {
       fragment.appendChild(doc.createTextNode(text.data.slice(start)));
       text.parentNode?.replaceChild(fragment, text);
+      for (const item of pending) {
+        enableEquationReferencePreview(item.reference, item.target);
+      }
     }
   }
 }

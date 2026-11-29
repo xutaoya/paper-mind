@@ -31,7 +31,7 @@ import { PdfEvidencePreviewError } from "./PdfEvidencePreview";
 import { setupEvidencePreviewZoom } from "./EvidencePreviewZoom";
 import {
   bindMathEquationReferences,
-  getMathEquationNumber,
+  getMathEquationNumbers,
 } from "./MathFormulaPreview";
 import type { EvidenceRecord } from "../../../types/evidence";
 import type { PresentationToolCardArtifact } from "../../../types/chat";
@@ -2554,11 +2554,11 @@ function renderMathToElement(
     const math = getMathTemplate(doc, normalized, displayMode);
     if (math) {
       parent.appendChild(doc.importNode(math, true));
-      const equationNumber = displayMode
-        ? getMathEquationNumber(normalized)
-        : null;
-      if (equationNumber) {
-        parent.setAttribute("data-equation-number", equationNumber);
+      const equationNumbers = displayMode
+        ? getMathEquationNumbers(normalized)
+        : [];
+      if (equationNumbers.length > 0) {
+        parent.setAttribute("data-equation-number", equationNumbers.join(" "));
       }
       return;
     }
@@ -2754,7 +2754,7 @@ export function renderStreamingMarkdownToElement(
     tokens.some(
       (token) =>
         token.type === "math_block" &&
-        getMathEquationNumber(normalizeMathContent(token.content)),
+        getMathEquationNumbers(normalizeMathContent(token.content)).length > 0,
     )
   ) {
     view.tokens = [];
