@@ -44,6 +44,7 @@ import {
   buildSessionContextUsageMessages,
   getContextManager,
   estimateRequestTokens,
+  estimateTextTokens,
   assertRequestFitsContext,
 } from "./ContextManager";
 import {
@@ -60,6 +61,18 @@ import { getSkillRegistry, type SelectedPaperChatSkill } from "./skills";
 import { getSessionArtifactStore } from "./session-artifacts";
 import { getProviderManager } from "../providers";
 import type { ProviderRetryOptions } from "../providers/ProviderManager";
+import {
+  classifyAntigravityApprovalTarget,
+  formatAntigravityStatsModelName,
+  getAntigravityService,
+  mergeAntigravityToolCallUpdate,
+  pickAntigravityPermissionOption,
+  renderAntigravityContentSegments,
+  resolveAntigravityTurnTokenUsage,
+  shouldAutoAllowAntigravityPermission,
+  type AntigravityContentSegment,
+  type AntigravityUsageInfo,
+} from "../antigravity";
 import { getString } from "../../utils/locale";
 import { getPref } from "../../utils/prefs";
 import {
@@ -260,6 +273,7 @@ export class ChatManager {
   private currentItemKey: string | null = null;
   private currentItemLibraryID: number | null = null;
   private initialized: boolean = false;
+  private initPromise: Promise<void> | null = null;
   private sessionNavigationQueue: Promise<void> = Promise.resolve();
   private readonly conversationDeletionListeners =
     new Set<ConversationDeletionListener>();
@@ -343,51 +357,63 @@ export class ChatManager {
    * 初始化 ChatManager
    */
   async init(): Promise<void> {
-    if (this.initialized) return;
+    if (this.initialized && this.currentSession) return;
+    if (this.initPromise) return this.initPromise;
 
-    // 初始化存储服务 (migration + task recovery handled at startup in hooks.ts)
-    await this.sessionStorage.init();
+    const run = (async () => {
+      // 初始化存储服务 (migration + task recovery handled at startup in hooks.ts)
+      await this.sessionStorage.init();
 
-    // 启动时复用草稿会话；如果上次活动会话已经开始聊天，则创建新的草稿。
-    try {
-      const activeSession = await this.sessionStorage.getActiveSession();
-      this.currentSession =
-        activeSession && this.isDraftSession(activeSession)
-          ? activeSession
-          : await this.sessionStorage.createSession();
-    } catch (error) {
-      if (error instanceof MissingActiveSessionError) {
-        ztoolkit.log(
-          "[ChatManager] Active session is missing, creating a fresh session:",
-          error.message,
-        );
-        await this.sessionStorage.setActiveSession(null);
-        this.currentSession = await this.sessionStorage.createSession();
-      } else if (error instanceof SessionLoadError) {
-        ztoolkit.log(
-          "[ChatManager] Active session failed to load, resetting active session:",
-          error.message,
-        );
-        this.onError?.(
-          new Error(`Failed to load the active chat session: ${error.message}`),
-        );
-        await this.sessionStorage.setActiveSession(null);
-        this.currentSession = await this.sessionStorage.createSession();
-      } else {
-        throw error;
+      // 启动时复用草稿会话；如果上次活动会话已经开始聊天，则创建新的草稿。
+      try {
+        const activeSession = await this.sessionStorage.getActiveSession();
+        this.currentSession =
+          activeSession && this.isDraftSession(activeSession)
+            ? activeSession
+            : await this.sessionStorage.createSession();
+      } catch (error) {
+        if (error instanceof MissingActiveSessionError) {
+          ztoolkit.log(
+            "[ChatManager] Active session is missing, creating a fresh session:",
+            error.message,
+          );
+          await this.sessionStorage.setActiveSession(null);
+          this.currentSession = await this.sessionStorage.createSession();
+        } else if (error instanceof SessionLoadError) {
+          ztoolkit.log(
+            "[ChatManager] Active session failed to load, resetting active session:",
+            error.message,
+          );
+          this.onError?.(
+            new Error(
+              `Failed to load the active chat session: ${error.message}`,
+            ),
+          );
+          await this.sessionStorage.setActiveSession(null);
+          this.currentSession = await this.sessionStorage.createSession();
+        } else {
+          throw error;
+        }
       }
-    }
-    await this.sessionStorage.cleanupAbandonedDraftSessions();
-    this.reconcileApprovalState(this.currentSession);
-    this.reconcileUserInputRequestState(this.currentSession);
-    this.applySessionItemContext(this.currentSession);
+      await this.sessionStorage.cleanupAbandonedDraftSessions();
+      this.reconcileApprovalState(this.currentSession);
+      this.reconcileUserInputRequestState(this.currentSession);
+      this.applySessionItemContext(this.currentSession);
 
-    this.initialized = true;
-    ztoolkit.log("[ChatManager] Initialized");
+      this.initialized = true;
+      ztoolkit.log("[ChatManager] Initialized");
 
-    // On startup, only re-extract if the session has grown since last extraction.
-    // Skip the neverExtracted path to avoid a surprise API call on every Zotero open.
-    this.memoryManager.onSessionReady(this.currentSession);
+      // On startup, only re-extract if the session has grown since last extraction.
+      // Skip the neverExtracted path to avoid a surprise API call on every Zotero open.
+      this.memoryManager.onSessionReady(this.currentSession);
+    })().finally(() => {
+      if (this.initPromise === run) {
+        this.initPromise = null;
+      }
+    });
+
+    this.initPromise = run;
+    return run;
   }
 
   /**
@@ -1304,6 +1330,9 @@ export class ChatManager {
 
     // 清理 ContextManager 中的相关状态
     getContextManager().onSessionDeleted(sessionId);
+    void getAntigravityService()
+      .clearSession(sessionId)
+      .catch(() => undefined);
 
     // 如果删除的是当前 session，切换到最近的或创建新的
     if (deletingCurrentSession) {
@@ -1752,6 +1781,24 @@ export class ChatManager {
         this.currentItemKey = itemKey;
         this.currentItemLibraryID = itemLibraryID;
         getPdfToolManager().setCurrentItemKey(itemKey);
+      }
+
+      if (getAntigravityService().isAntigravityModeEnabled()) {
+        chatProviderId = "antigravity";
+        const ok = await this.sendMessageViaAntigravity({
+          content,
+          options,
+          sendingSession,
+          item,
+          itemKey,
+          hasCurrentItem,
+          reusedUserMessage,
+          reusedAssistantMessage,
+          abortSignal,
+          sessionRunId,
+          trackChatCompleted,
+        });
+        return ok;
       }
 
       // 获取活动的 AI 提供商
@@ -2443,6 +2490,455 @@ export class ChatManager {
     } finally {
       presentationLaunchSession?.finish();
       this.completeSessionRun(sendingSession, sessionRunId);
+    }
+  }
+
+  private async sendMessageViaAntigravity(params: {
+    content: string;
+    options: InternalSendMessageOptions;
+    sendingSession: ChatSession;
+    item?: Zotero.Item | null;
+    itemKey: string | null;
+    hasCurrentItem: boolean;
+    reusedUserMessage?: ChatMessage;
+    reusedAssistantMessage?: ChatMessage;
+    abortSignal?: AbortSignal;
+    sessionRunId: number;
+    trackChatCompleted: (success: boolean) => void;
+  }): Promise<boolean> {
+    const {
+      content,
+      options,
+      sendingSession,
+      item,
+      itemKey,
+      hasCurrentItem,
+      reusedUserMessage,
+      reusedAssistantMessage,
+      abortSignal,
+      sessionRunId,
+      trackChatCompleted,
+    } = params;
+
+    const antigravity = getAntigravityService();
+    const finalContent = buildUserMessageContent(content, {
+      selectedText: options.selectedText,
+      selectedFromPdf: hasCurrentItem,
+      files: options.files,
+    });
+
+    const wasDraftSession = !reusedUserMessage
+      ? this.isDraftSession(sendingSession)
+      : false;
+    const quotedMessages = normalizeQuotedMessageRefs(options.quotedMessages);
+    const userMessage: ChatMessage = reusedUserMessage || {
+      id: this.generateId(),
+      role: "user",
+      content: finalContent,
+      images: options.images,
+      files: options.files,
+      quotedMessages: quotedMessages.length > 0 ? quotedMessages : undefined,
+      timestamp: Date.now(),
+      pdfContext: hasCurrentItem,
+      selectedText: options.selectedText,
+    };
+
+    if (reusedUserMessage && options.editExistingUserMessage) {
+      reusedUserMessage.content = finalContent;
+      reusedUserMessage.images = options.images;
+      reusedUserMessage.files = options.files;
+      reusedUserMessage.quotedMessages =
+        quotedMessages.length > 0 ? quotedMessages : undefined;
+      reusedUserMessage.selectedText = options.selectedText;
+      reusedUserMessage.editedAt = Date.now();
+      await this.sessionStorage.updateUserMessage(
+        sendingSession.id,
+        reusedUserMessage,
+      );
+    } else if (!reusedUserMessage) {
+      sendingSession.messages.push(userMessage);
+      await this.sessionStorage.insertMessage(sendingSession.id, userMessage);
+    }
+
+    sendingSession.updatedAt = Date.now();
+    if (wasDraftSession) {
+      this.notifySessionListUpdated();
+    }
+
+    const assistantTurnStart = Date.now();
+    const assistantMessage: ChatMessage = reusedAssistantMessage || {
+      id: this.generateId(),
+      role: "assistant",
+      content: "",
+      streamingState: "in_progress",
+      timestamp: assistantTurnStart,
+      turnStartedAt: assistantTurnStart,
+      sourceItemKeys: itemKey ? [itemKey] : undefined,
+    };
+
+    if (reusedAssistantMessage) {
+      assistantMessage.streamingState = "in_progress";
+      assistantMessage.timestamp = assistantTurnStart;
+      assistantMessage.turnStartedAt = assistantTurnStart;
+      assistantMessage.content = "";
+      assistantMessage.reasoning = undefined;
+      await this.sessionStorage.updateMessageContent(
+        sendingSession.id,
+        assistantMessage.id,
+        "",
+        undefined,
+        { streamingState: "in_progress", turnStartedAt: assistantTurnStart },
+      );
+    } else {
+      sendingSession.messages.push(assistantMessage);
+      await this.sessionStorage.insertMessage(
+        sendingSession.id,
+        assistantMessage,
+      );
+    }
+
+    if (this.isSessionActive(sendingSession)) {
+      this.onMessageUpdate?.(sendingSession.messages);
+    }
+
+    const segments: AntigravityContentSegment[] = [];
+    const toolIndexById = new Map<string, number>();
+    const toolStatusLabels = {
+      calling: getString("tool-status-calling"),
+      completed: getString("tool-status-done"),
+      error: getString("tool-status-error"),
+    };
+
+    const renderSegments = (): string =>
+      renderAntigravityContentSegments(segments, toolStatusLabels);
+
+    const flushStreaming = (): void => {
+      assistantMessage.content = renderSegments();
+      if (
+        this.isSessionTracked(sendingSession, sessionRunId) &&
+        this.isSessionActive(sendingSession)
+      ) {
+        this.onStreamingUpdate?.(assistantMessage.content, assistantMessage.id);
+      }
+    };
+
+    let titleUpdatedByAcp = false;
+    const permissionManager = getToolPermissionManager();
+    const contextUsedBeforeTurn =
+      antigravity.getSessionUsage(sendingSession.id)?.used ?? 0;
+    let latestContextUsed: number | undefined;
+    let tokenStatsRecorded = false;
+
+    const recordAntigravityTurnStats = (
+      promptUsage?: AntigravityUsageInfo | null,
+    ): void => {
+      if (tokenStatsRecorded) return;
+      tokenStatsRecorded = true;
+      const answerText = segments
+        .filter(
+          (seg): seg is { kind: "text"; text: string } => seg.kind === "text",
+        )
+        .map((seg) => seg.text)
+        .join("");
+      const resolved = resolveAntigravityTurnTokenUsage({
+        promptUsage,
+        contextUsedBeforeTurn,
+        contextUsedAfterTurn:
+          latestContextUsed ??
+          antigravity.getSessionUsage(sendingSession.id)?.used,
+        estimatedInputTokens: estimateTextTokens(finalContent),
+        estimatedOutputTokens: estimateTextTokens(answerText),
+        estimatedReasoningTokens: estimateTextTokens(
+          assistantMessage.reasoning || "",
+        ),
+      });
+      if (!resolved) return;
+      assistantMessage.turnUsage = {
+        ...(assistantMessage.turnUsage || {}),
+        ...resolved,
+      };
+      if (typeof resolved.reasoningTokens === "number") {
+        assistantMessage.reasoningTokens = resolved.reasoningTokens;
+      }
+      const statsModelName = formatAntigravityStatsModelName(
+        antigravity.getSelectedModelId(),
+        antigravity.getSnapshot().models,
+      );
+      void recordTokenUsage(resolved, statsModelName).catch(
+        (recordError: unknown) => {
+          ztoolkit.log(
+            "[TokenStats] Failed to record Antigravity usage:",
+            recordError,
+          );
+        },
+      );
+    };
+
+    try {
+      const promptResult = await antigravity.runTurn(
+        {
+          sessionId: sendingSession.id,
+          content: finalContent,
+          item,
+          images: options.images,
+          selectedText: options.selectedText,
+          abortSignal,
+        },
+        {
+          onThinkingDelta: (delta) => {
+            assistantMessage.reasoning =
+              (assistantMessage.reasoning || "") + delta;
+            if (
+              this.isSessionTracked(sendingSession, sessionRunId) &&
+              this.isSessionActive(sendingSession)
+            ) {
+              this.onReasoningUpdate?.(
+                assistantMessage.reasoning,
+                assistantMessage.id,
+                assistantMessage.reasoningTokens,
+              );
+            }
+          },
+          onTextDelta: (delta) => {
+            const last = segments[segments.length - 1];
+            if (last && last.kind === "text") {
+              last.text += delta;
+            } else {
+              segments.push({ kind: "text", text: delta });
+            }
+            flushStreaming();
+          },
+          onToolCall: (toolCall) => {
+            const existingIdx = toolIndexById.get(toolCall.toolCallId);
+            if (existingIdx !== undefined) {
+              const existing = segments[existingIdx];
+              if (existing && existing.kind === "tool") {
+                existing.info = mergeAntigravityToolCallUpdate(
+                  existing.info,
+                  toolCall,
+                );
+              }
+            } else {
+              toolIndexById.set(toolCall.toolCallId, segments.length);
+              segments.push({
+                kind: "tool",
+                id: toolCall.toolCallId,
+                info: toolCall,
+              });
+            }
+            flushStreaming();
+          },
+          onToolCallUpdate: (toolCall) => {
+            const existingIdx = toolIndexById.get(toolCall.toolCallId);
+            if (existingIdx !== undefined) {
+              const existing = segments[existingIdx];
+              if (existing && existing.kind === "tool") {
+                existing.info = mergeAntigravityToolCallUpdate(
+                  existing.info,
+                  toolCall,
+                );
+              }
+            } else if (toolCall.toolCallId) {
+              toolIndexById.set(toolCall.toolCallId, segments.length);
+              segments.push({
+                kind: "tool",
+                id: toolCall.toolCallId,
+                info: toolCall,
+              });
+            }
+            flushStreaming();
+          },
+          onUsage: (usage) => {
+            if (typeof usage.used === "number" && usage.used >= 0) {
+              latestContextUsed = usage.used;
+            }
+            const nextTurnUsage = {
+              ...(assistantMessage.turnUsage || {}),
+              ...(typeof usage.inputTokens === "number"
+                ? { inputTokens: usage.inputTokens }
+                : {}),
+              ...(typeof usage.outputTokens === "number"
+                ? { outputTokens: usage.outputTokens }
+                : {}),
+              ...(typeof usage.thoughtTokens === "number"
+                ? { reasoningTokens: usage.thoughtTokens }
+                : {}),
+              ...(typeof usage.totalTokens === "number"
+                ? { totalTokens: usage.totalTokens }
+                : typeof usage.used === "number"
+                  ? { totalTokens: usage.used }
+                  : {}),
+            };
+            assistantMessage.turnUsage = nextTurnUsage;
+            if (typeof usage.thoughtTokens === "number") {
+              assistantMessage.reasoningTokens = usage.thoughtTokens;
+            }
+            if (
+              this.isSessionTracked(sendingSession, sessionRunId) &&
+              this.isSessionActive(sendingSession)
+            ) {
+              if (assistantMessage.reasoning) {
+                this.onReasoningUpdate?.(
+                  assistantMessage.reasoning,
+                  assistantMessage.id,
+                  assistantMessage.reasoningTokens,
+                );
+              } else {
+                this.onStreamingUpdate?.(
+                  assistantMessage.content,
+                  assistantMessage.id,
+                );
+              }
+            }
+          },
+          onTitleUpdate: (title) => {
+            const trimmed = title.trim();
+            if (!trimmed || sendingSession.titleSource === "user") return;
+            titleUpdatedByAcp = true;
+            sendingSession.title = trimmed;
+            sendingSession.titleSource = "generated";
+            sendingSession.titleGeneratedAt = Date.now();
+            void this.sessionStorage
+              .updateSessionMeta(sendingSession)
+              .then(() => this.notifySessionListUpdated())
+              .catch(() => undefined);
+          },
+          onPermissionRequest: permissionManager.hasApprovalChannel()
+            ? async (permReq) => {
+                if (shouldAutoAllowAntigravityPermission(permReq)) {
+                  return pickAntigravityPermissionOption(
+                    permReq,
+                    "allow",
+                    "once",
+                  );
+                }
+                const target = classifyAntigravityApprovalTarget(permReq);
+                const rawInput = permReq.toolCall?.rawInput;
+                const argsObj =
+                  rawInput &&
+                  typeof rawInput === "object" &&
+                  !Array.isArray(rawInput)
+                    ? (rawInput as Record<string, unknown>)
+                    : rawInput !== undefined
+                      ? { input: rawInput }
+                      : {};
+                const argsJson = (() => {
+                  try {
+                    return JSON.stringify(argsObj);
+                  } catch {
+                    return "{}";
+                  }
+                })();
+                const decision =
+                  await permissionManager.requestExternalApproval(
+                    {
+                      toolCall: {
+                        id: permReq.toolCall?.toolCallId || this.generateId(),
+                        type: "function",
+                        function: {
+                          name: target.policyToolName,
+                          arguments: argsJson,
+                        },
+                      },
+                      args: argsObj,
+                      sessionId: sendingSession.id,
+                      assistantMessageId: assistantMessage.id,
+                    },
+                    {
+                      name: target.policyToolName,
+                      riskLevel: target.riskLevel,
+                      mode: "ask",
+                      description: target.description,
+                    },
+                    abortSignal,
+                  );
+                if (abortSignal?.aborted) {
+                  return { outcome: "cancelled" };
+                }
+                return pickAntigravityPermissionOption(
+                  permReq,
+                  decision.verdict,
+                  decision.scope,
+                );
+              }
+            : undefined,
+        },
+      );
+
+      assistantMessage.content = renderSegments();
+      assistantMessage.streamingState = undefined;
+      assistantMessage.timestamp = Date.now();
+      sendingSession.updatedAt = Date.now();
+      recordAntigravityTurnStats(promptResult.usage);
+
+      await this.sessionStorage.updateMessageContent(
+        sendingSession.id,
+        assistantMessage.id,
+        assistantMessage.content,
+        assistantMessage.reasoning,
+        { streamingState: null },
+      );
+      await this.sessionStorage.updateSessionMeta(sendingSession);
+      if (!titleUpdatedByAcp) {
+        this.maybeGenerateSessionTitle(sendingSession);
+      }
+
+      if (this.isSessionActive(sendingSession)) {
+        this.onMessageUpdate?.(sendingSession.messages);
+        this.onMessageComplete?.();
+      }
+      trackChatCompleted(true);
+      return true;
+    } catch (error) {
+      if (isAbortError(error) || abortSignal?.aborted) {
+        assistantMessage.content = renderSegments();
+        assistantMessage.streamingState = "interrupted";
+        recordAntigravityTurnStats(null);
+        await this.sessionStorage.updateMessageContent(
+          sendingSession.id,
+          assistantMessage.id,
+          assistantMessage.content,
+          assistantMessage.reasoning,
+          { streamingState: "interrupted" },
+        );
+        if (this.isSessionActive(sendingSession)) {
+          this.onMessageUpdate?.(sendingSession.messages);
+          this.onMessageComplete?.();
+        }
+        trackChatCompleted(false);
+        return true;
+      }
+
+      ztoolkit.log("[ChatManager] Antigravity turn failed:", error);
+      assistantMessage.content = renderSegments();
+      assistantMessage.streamingState = "interrupted";
+      await this.sessionStorage.updateMessageContent(
+        sendingSession.id,
+        assistantMessage.id,
+        assistantMessage.content,
+        assistantMessage.reasoning,
+        { streamingState: "interrupted" },
+      );
+
+      const errorMessage: ChatMessage = {
+        id: this.generateId(),
+        role: "error",
+        content: getErrorMessage(error),
+        timestamp: Date.now(),
+      };
+      sendingSession.messages.push(errorMessage);
+      await this.sessionStorage.insertMessage(sendingSession.id, errorMessage);
+      await this.sessionStorage.updateSessionMeta(sendingSession);
+
+      if (this.isSessionActive(sendingSession)) {
+        this.onError?.(
+          error instanceof Error ? error : new Error(String(error)),
+        );
+        this.onMessageUpdate?.(sendingSession.messages);
+        this.onMessageComplete?.();
+      }
+      trackChatCompleted(false);
+      return true;
     }
   }
 
@@ -3602,6 +4098,9 @@ export class ChatManager {
 
     await this.sessionStorage.deleteAllMessages(clearedSession.id);
     this.notifyConversationDeletion(clearedSession.id);
+    void getAntigravityService()
+      .clearSession(clearedSession.id)
+      .catch(() => undefined);
     await this.sessionStorage.updateSessionMeta(clearedSession);
     this.onExecutionPlanUpdate?.(clearedSession.executionPlan);
     this.onMessageUpdate?.(clearedSession.messages);

@@ -268,3 +268,86 @@ pref-embedding-status-openai = Using OpenAI Embedding
 pref-embedding-unavailable-ollama = Ollama is running but no embedding model installed. Run: ollama pull nomic-embed-text
 
 pref-embedding-unavailable-none = No embedding service available. Configure Gemini or OpenAI API Key in Settings.
+
+
+pref-nav-antigravity = Antigravity
+
+pref-antigravity-desc = Run the official Antigravity CLI via ACP in an isolated sandbox, connected to your Zotero library through a local 127.0.0.1 MCP server.
+
+pref-antigravity-status-label = Environment Status
+
+pref-antigravity-status-checking = Checking…
+
+pref-antigravity-status-ready = Ready (agy { $version })
+
+pref-antigravity-status-not-installed = Antigravity CLI not installed
+
+pref-antigravity-status-need-login = Installed (agy { $version }), sign-in required
+
+pref-antigravity-status-error = Check failed: { $error }
+
+pref-antigravity-status-badge-ready = Ready
+
+pref-antigravity-status-badge-need-login = Sign-in required
+
+pref-antigravity-status-badge-not-installed = Not installed
+
+pref-antigravity-status-badge-error = Check failed
+
+pref-antigravity-status-detail-ready = Official agy { $version } is ready. Enable Antigravity directly from the chat composer bar.
+
+pref-antigravity-status-detail-need-login = Detected agy { $version }. Sign in with your Google account to start chatting.
+
+pref-antigravity-status-detail-not-installed = Local agy CLI not detected. Install with one click or copy the official command below.
+
+pref-antigravity-status-detail-checking = Checking local Antigravity CLI and available models…
+
+pref-antigravity-meta-path = CLI Path
+
+pref-antigravity-meta-models = Models
+
+pref-antigravity-meta-models-count = { $count } available
+
+pref-antigravity-meta-protocol = Protocol
+
+pref-antigravity-install = Install CLI
+
+pref-antigravity-login = Sign in with Google
+
+pref-antigravity-update = Check Updates
+
+pref-antigravity-recheck = Re-check
+
+pref-antigravity-copy-cmd = Copy Official Command
+
+pref-antigravity-copy-short = Copy
+
+pref-antigravity-copied-short = Copied
+
+pref-antigravity-clear-logs = Clear
+
+pref-antigravity-clear-path = Auto-detect
+
+pref-antigravity-section-runtime = Runtime & Model
+
+pref-antigravity-recommended = Recommended
+
+pref-antigravity-binary-path = Custom agy binary path (optional)
+
+pref-antigravity-binary-path-desc = Leave blank to auto-detect ~/.local/bin/agy and Homebrew paths.
+
+pref-antigravity-default-model = Default Model
+
+pref-antigravity-default-model-desc = Model selected by default in Antigravity mode. You can switch models anytime from the chat composer.
+
+pref-antigravity-sandbox = Enable terminal sandbox (--sandbox)
+
+pref-antigravity-sandbox-desc = Restricts terminal/filesystem access and always uses an isolated per-session workspace directory.
+
+pref-antigravity-enable-mcp = Enable local Zotero MCP tools
+
+pref-antigravity-enable-mcp-desc = Starts a loopback-only (127.0.0.1) MCP server with an ephemeral bearer token so Antigravity can read papers, search your library, and create notes.
+
+pref-antigravity-logs = Installer & CLI Logs
+
+pref-antigravity-footnote = Runs only your local official Antigravity CLI via ACP. PaperMind never reads, stores, or proxies OAuth credentials.

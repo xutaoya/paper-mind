@@ -59,6 +59,7 @@ import {
   getMinerUAutoCacheService,
   destroyMinerUAutoCacheService,
 } from "./modules/chat/MinerUAutoCacheService";
+import { destroyAntigravityService } from "./modules/antigravity";
 
 async function onStartup() {
   await Promise.all([
@@ -207,6 +208,7 @@ async function onShutdown(): Promise<void> {
   // Destroy PdfToolManager (clears in-memory paper structure cache)
   destroyPdfToolManager();
   destroyMinerUAutoCacheService();
+  await destroyAntigravityService();
   // Destroy StorageDatabase
   await destroyStorageDatabase();
   await destroyAnalyticsService();
@@ -224,6 +226,12 @@ async function onAppShutdown(): Promise<void> {
     await stopChatSearchBackfillForShutdown();
   } catch (error) {
     ztoolkit.log("[Shutdown] Failed to stop chat search backfill:", error);
+  }
+
+  try {
+    await destroyAntigravityService();
+  } catch (error) {
+    ztoolkit.log("[Shutdown] Failed to stop Antigravity service:", error);
   }
 
   try {

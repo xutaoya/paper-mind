@@ -1,5 +1,6 @@
 import type { ChatSession } from "../../../types/chat";
 import { getSessionContextUsage } from "../../chat/ContextManager";
+import { getAntigravityService } from "../../antigravity";
 import { getString } from "../../../utils/locale";
 import { formatCompactTokenCount } from "../../../utils/tokens";
 import type { ThemeColors } from "./types";
@@ -70,7 +71,28 @@ export function updateContextWindowUsageDisplay(
     return;
   }
 
-  const usage = getSessionContextUsage(session);
+  const antigravityUsage =
+    session && getAntigravityService().isAntigravityModeEnabled()
+      ? getAntigravityService().getSessionUsage(session.id)
+      : null;
+  const usage =
+    antigravityUsage && antigravityUsage.size > 0
+      ? (() => {
+          const usedPercent = Math.min(
+            100,
+            Math.max(
+              0,
+              Math.round((antigravityUsage.used / antigravityUsage.size) * 100),
+            ),
+          );
+          return {
+            usedTokens: antigravityUsage.used,
+            totalTokens: antigravityUsage.size,
+            usedPercent,
+            remainingPercent: Math.max(0, 100 - usedPercent),
+          };
+        })()
+      : getSessionContextUsage(session);
   if (!usage) {
     root.style.display = "none";
     button.setAttribute("aria-hidden", "true");

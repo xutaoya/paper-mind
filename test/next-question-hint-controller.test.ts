@@ -44,6 +44,9 @@ class HintElement {
   }
 
   insertBefore(child: HintElement, anchor: HintElement): void {
+    if (anchor.parentNode !== this) {
+      throw new DOMException("Anchor is not a direct child", "NotFoundError");
+    }
     child.remove();
     child.parentNode = this;
     this.children.splice(this.children.indexOf(anchor), 0, child);
@@ -316,6 +319,26 @@ describe("next question hint interactions", function () {
     now += 5 * 60_000;
     controller = NextQuestionHintController.attach(context)!;
     layer = container.querySelector("#chat-next-question-hint")!;
+    input.focus();
+    input.emit("keydown", { key: "Tab" });
+    assert.equal(input.value, text);
+  });
+
+  it("mounts the hint in the input wrapper before the toolbar containing the PDF banner", function () {
+    const wrapper = input.parentNode!;
+    const toolbar = new HintElement(doc);
+    toolbar.id = "chat-composer-top-bar";
+    const pdfBanner = new HintElement(doc);
+    pdfBanner.id = "chat-context-item-banner";
+    toolbar.appendChild(pdfBanner);
+    wrapper.insertBefore(toolbar, input);
+
+    controller = NextQuestionHintController.attach(context)!;
+    layer = container.querySelector("#chat-next-question-hint")!;
+    assert.strictEqual(layer.parentNode, wrapper);
+    assert.strictEqual(layer.nextElementSibling, toolbar);
+    assert.strictEqual(pdfBanner.parentNode, toolbar);
+
     input.focus();
     input.emit("keydown", { key: "Tab" });
     assert.equal(input.value, text);

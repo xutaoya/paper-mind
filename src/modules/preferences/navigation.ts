@@ -53,3 +53,26 @@ export function openAgentMaxPlanningIterationsSettings(): void {
   Zotero.Utilities.Internal.openPreferences(PAPERCHAT_PREFERENCES_PANE_ID);
   focusAgentMaxPlanningIterationsInput();
 }
+
+function focusAntigravitySection(attempt: number = 0): void {
+  const prefsWindow = getLivePreferencesWindow();
+  const panel = prefsWindow?.document.getElementById(
+    "pref-section-antigravity",
+  );
+  if (prefsWindow && panel && panel.isConnected !== false) {
+    showPreferencesSection(prefsWindow.document, "antigravity");
+    return;
+  }
+  if (attempt >= PREFERENCES_FOCUS_MAX_ATTEMPTS) {
+    return;
+  }
+  globalThis.setTimeout(
+    () => focusAntigravitySection(attempt + 1),
+    attempt === 0 ? 0 : PREFERENCES_FOCUS_RETRY_DELAY_MS,
+  );
+}
+
+export function openAntigravitySettings(): void {
+  Zotero.Utilities.Internal.openPreferences(PAPERCHAT_PREFERENCES_PANE_ID);
+  focusAntigravitySection();
+}

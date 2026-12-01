@@ -67,25 +67,32 @@ function syncComposerInputPadding(
   if (!input) {
     return;
   }
-  input.style.paddingTop = visible ? "8px" : "14px";
+  const hasTopBar = Boolean(container.querySelector("#chat-composer-top-bar"));
+  input.style.paddingTop = visible || hasTopBar ? "8px" : "14px";
 }
 
 export function syncComposerHintOffset(container: HTMLElement): void {
   const wrapper = container.querySelector(
     "#chat-input-wrapper",
   ) as HTMLElement | null;
+  const topBar = container.querySelector(
+    "#chat-composer-top-bar",
+  ) as HTMLElement | null;
   const banner = container.querySelector(`#${BANNER_ID}`) as HTMLElement | null;
   if (!wrapper) {
     return;
   }
 
-  const bannerVisible =
-    !!banner && banner.style.display !== "none" && banner.offsetHeight > 0;
-  const inputPaddingTop = bannerVisible ? 8 : 14;
-  const top =
-    bannerVisible && banner
-      ? banner.offsetHeight + inputPaddingTop
-      : inputPaddingTop;
+  const headerEl =
+    topBar && topBar.style.display !== "none" && topBar.offsetHeight > 0
+      ? topBar
+      : banner && banner.style.display !== "none" && banner.offsetHeight > 0
+        ? banner
+        : null;
+  const inputPaddingTop = headerEl ? 8 : 14;
+  const top = headerEl
+    ? headerEl.offsetHeight + inputPaddingTop
+    : inputPaddingTop;
 
   wrapper.style.setProperty("--chat-composer-hint-top", `${top}px`);
 }
@@ -101,8 +108,8 @@ export function createContextItemBanner(
       display: "none",
       alignItems: "center",
       flexShrink: "0",
-      gap: "8px",
-      padding: "6px 14px 2px",
+      gap: "6px",
+      padding: "0",
       background: "transparent",
       cursor: "pointer",
       boxSizing: "border-box",
@@ -238,7 +245,9 @@ export async function updateContextItemBannerForItem(
     if (library) {
       const label = getString("chat-context-library-label");
       titleEl.textContent = label;
+      titleEl.style.display = "";
       titleEl.title = getString("chat-context-library-tooltip");
+      badgeEl.title = getString("chat-context-library-tooltip");
       banner.setAttribute("aria-label", label);
       badgeEl.textContent = getString("chat-context-library-badge");
       badgeEl.style.opacity = "1";
@@ -265,7 +274,9 @@ export async function updateContextItemBannerForItem(
 
   titleEl.textContent = line;
   titleEl.title = tooltip;
+  titleEl.style.display = "none";
   badgeEl.textContent = hasPdf ? "PDF" : "—";
+  badgeEl.title = tooltip;
   badgeEl.style.opacity = hasPdf ? "1" : "0.45";
   const dark = banner.dataset.dark === "true";
   badgeEl.style.background = dark ? PDF_BADGE_BG_DARK : PDF_BADGE_BG_LIGHT;

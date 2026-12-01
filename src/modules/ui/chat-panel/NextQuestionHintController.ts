@@ -504,27 +504,19 @@ export class NextQuestionHintController {
   }
 
   private mountHintLayer(): void {
-    if (!this.hintLayer || !this.wrapper) {
+    const { hintLayer, wrapper, input } = this;
+    if (!hintLayer || !wrapper || !input) {
       return;
     }
-    const parent = this.wrapper;
-    const anchor =
-      (parent.querySelector(
-        "#chat-context-item-banner",
-      ) as HTMLElement | null) ||
-      (parent.querySelector(
-        "#chat-edit-message-banner",
-      ) as HTMLElement | null) ||
-      this.input;
-    if (!anchor) {
-      return;
-    }
-    if (this.hintLayer.parentNode !== parent) {
-      parent.insertBefore(this.hintLayer, anchor);
-      return;
-    }
-    if (this.hintLayer.nextElementSibling !== anchor) {
-      parent.insertBefore(this.hintLayer, anchor);
+    const anchor = Array.from(wrapper.children).find(
+      (child) =>
+        child.id === "chat-composer-top-bar" ||
+        child.id === "chat-context-item-banner" ||
+        child.id === "chat-edit-message-banner" ||
+        child.contains(input),
+    );
+    if (anchor && hintLayer.nextElementSibling !== anchor) {
+      wrapper.insertBefore(hintLayer, anchor);
     }
   }
 

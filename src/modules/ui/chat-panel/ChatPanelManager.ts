@@ -63,6 +63,9 @@ import { clearContextWindowUsageRefresh } from "./ContextWindowIndicator";
 import {
   activatePanelTabSession,
   createPanelTabObserver,
+  isReaderTabType,
+  resolveActiveReaderItemID,
+  type ReaderLookupTabs,
 } from "./PanelTabLifecycle";
 import { setupFloatingWindowPin } from "./FloatingWindowPin";
 import { reapplyBookmarkManagerPanelTheme } from "./BookmarkManagerPanel";
@@ -1228,19 +1231,16 @@ let eventsInitialized = false;
  */
 export function getActiveReaderItem(): Zotero.Item | null {
   const mainWindow = Zotero.getMainWindow() as Window & {
-    Zotero_Tabs?: { selectedID: string };
+    Zotero_Tabs?: ReaderLookupTabs;
   };
   const tabs = mainWindow.Zotero_Tabs;
   if (!tabs) return null;
 
-  const reader = Zotero.Reader.getByTabID(tabs.selectedID);
-  if (reader) {
-    const itemID = reader.itemID;
-    if (itemID) {
-      return Zotero.Items.get(itemID) as Zotero.Item;
-    }
-  }
-  return null;
+  const itemID = resolveActiveReaderItemID(tabs, (tabID) =>
+    Zotero.Reader.getByTabID(tabID),
+  );
+  if (itemID === null) return null;
+  return (Zotero.Items.get(itemID) as Zotero.Item | false) || null;
 }
 
 // Singleton state
@@ -1273,11 +1273,87 @@ let suppressFloatingUnloadTracking = false;
 const eventHandlerDisposers = new WeakMap<HTMLElement, () => void>();
 const readyPanelContainers = new WeakSet<HTMLElement>();
 const TAB_CHAT_REFRESH_DEBOUNCE_MS = 300;
+const READER_READY_SYNC_DELAYS_MS = [150, 450, 1000] as const;
 const tabChatRefreshTimers = new WeakMap<HTMLElement, number>();
+const readerReadySyncTimers = new WeakMap<HTMLElement, number>();
 const tabChatRefreshInFlight = new WeakMap<HTMLElement, Promise<void>>();
 const tabChatRefreshRequested = new WeakSet<HTMLElement>();
 const lastContextTabID = new WeakMap<HTMLElement, string>();
 const lastTabChatRenderKey = new WeakMap<HTMLElement, string>();
+
+function clearReaderReadySync(container: HTMLElement): void {
+  const timerId = readerReadySyncTimers.get(container);
+  if (timerId !== undefined) {
+    const win = container.ownerDocument?.defaultView ?? Zotero.getMainWindow();
+    win?.clearTimeout(timerId);
+    readerReadySyncTimers.delete(container);
+  }
+}
+
+function scheduleReaderReadySync(
+  container: HTMLElement,
+  expectedTabID: string,
+  attempt = 0,
+): void {
+  clearReaderReadySync(container);
+  const mainWindow = Zotero.getMainWindow() as Window & {
+    Zotero_Tabs?: ReaderLookupTabs;
+  };
+  const tabs = mainWindow.Zotero_Tabs;
+  if (!tabs || tabs.selectedID !== expectedTabID) {
+    return;
+  }
+  const selectedType =
+    tabs._getTab?.(expectedTabID)?.tab?.type ?? tabs.selectedType;
+  if (!isReaderTabType(selectedType)) {
+    return;
+  }
+
+  const reader = Zotero.Reader.getByTabID(expectedTabID) as
+    | ({ _initPromise?: Promise<unknown> } & _ZoteroTypes.ReaderInstance)
+    | undefined;
+  if (attempt === 0 && reader?._initPromise) {
+    void reader._initPromise
+      .then(() => {
+        if (
+          !container.isConnected ||
+          container.ownerDocument.defaultView?.closed
+        ) {
+          return;
+        }
+        if (Zotero.getMainWindow().Zotero_Tabs?.selectedID !== expectedTabID) {
+          return;
+        }
+        if (!moduleCurrentItem && getActiveReaderItem()) {
+          void refreshChatForContainer(container);
+        }
+      })
+      .catch(() => undefined);
+  }
+
+  if (attempt >= READER_READY_SYNC_DELAYS_MS.length) {
+    return;
+  }
+  const win = container.ownerDocument?.defaultView ?? mainWindow;
+  const timerId = win.setTimeout(() => {
+    readerReadySyncTimers.delete(container);
+    if (!container.isConnected || container.ownerDocument.defaultView?.closed) {
+      return;
+    }
+    if (Zotero.getMainWindow().Zotero_Tabs?.selectedID !== expectedTabID) {
+      return;
+    }
+    if (moduleCurrentItem) {
+      return;
+    }
+    if (getActiveReaderItem()) {
+      void refreshChatForContainer(container);
+      return;
+    }
+    scheduleReaderReadySync(container, expectedTabID, attempt + 1);
+  }, READER_READY_SYNC_DELAYS_MS[attempt]);
+  readerReadySyncTimers.set(container, timerId);
+}
 
 function buildTabChatRenderKey(
   session: ChatSession | null,
@@ -1718,6 +1794,14 @@ async function initializeChatContentCommon(
   const context = createContext(container);
   const requestedItem = pendingPanelItem;
   pendingPanelItem = null;
+  const initialReaderItem = requestedItem || getActiveReaderItem();
+  if (initialReaderItem) {
+    void updatePdfCheckboxVisibilityForItem(
+      container,
+      initialReaderItem,
+      getChatManager(),
+    );
+  }
 
   // Initialize auth
   await authManager.initialize();
@@ -1781,6 +1865,7 @@ function cleanupPanelIntegrations(
     container.ownerDocument.defaultView?.clearTimeout(tabTimer);
     tabChatRefreshTimers.delete(container);
   }
+  clearReaderReadySync(container);
   if (callbackContainer === container) {
     chatManager?.setCallbacks({});
     getProviderManager().setOnProviderChange();
@@ -1826,6 +1911,11 @@ async function syncChatSessionForActiveItem(
   moduleCurrentItem = item;
   manager.setCurrentItemKey(item?.key ?? null, item?.libraryID);
   await updatePdfCheckboxVisibilityForItem(container, item, manager);
+  if (item) {
+    clearReaderReadySync(container);
+  } else if (tabID) {
+    scheduleReaderReadySync(container, tabID);
+  }
   return session;
 }
 
@@ -2128,8 +2218,18 @@ function showSidebarPanel(): boolean {
 
   // Initialize chat content only once
   if (!contentInitialized) {
-    initializeChatContent();
     contentInitialized = true;
+    void initializeChatContent().catch((error) => {
+      contentInitialized = false;
+      ztoolkit.log("[ChatPanel] Failed to initialize sidebar chat:", error);
+      if (chatContainer?.isConnected) {
+        appendChatStatusMessage(
+          chatContainer,
+          error instanceof Error ? error.message : String(error),
+          "error",
+        );
+      }
+    });
   } else {
     // Re-bind callbacks to point to the sidebar container
     // (they may have been redirected to a floating window container)

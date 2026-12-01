@@ -36,6 +36,11 @@ declare namespace _ZoteroTypes {
       "agentMaxPlanningIterations": number;
       "quickActions": string;
       "readingStatsStyleImportFingerprint": string;
+      "chatEngineMode": string;
+      "antigravityBinaryPath": string;
+      "antigravityModel": string;
+      "antigravitySandbox": boolean;
+      "antigravityEnableZoteroMcp": boolean;
     };
   }
 }

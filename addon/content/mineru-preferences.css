@@ -542,6 +542,15 @@
   background: var(--mineru-row-hover);
 }
 
+.mineru-pref-table tbody tr.is-selectable {
+  cursor: pointer;
+}
+
+.mineru-pref-table tbody tr.is-selected,
+.mineru-pref-table tbody tr.is-selected:hover {
+  background: var(--mineru-primary-soft);
+}
+
 .mineru-pref-table td {
   padding: 9px 10px;
   vertical-align: middle;
@@ -549,6 +558,30 @@
 
 .mineru-pref-col-select {
   width: 34px;
+  min-width: 34px;
+  text-align: center;
+}
+
+.mineru-pref-col-select input[type="checkbox"] {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  margin: 0;
+  padding: 0;
+  vertical-align: middle;
+  accent-color: var(--mineru-primary);
+  cursor: pointer;
+}
+
+.mineru-pref-col-select input[type="checkbox"]:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mineru-pref-col-select input[type="checkbox"]:focus-visible {
+  outline: 1.5px solid var(--mineru-primary);
+  outline-offset: 2px;
 }
 
 .mineru-pref-col-status {

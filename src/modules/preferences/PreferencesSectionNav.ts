@@ -1,5 +1,6 @@
 export const PREFERENCES_SECTION_IDS = [
   "models",
+  "antigravity",
   "pdf",
   "web-search",
   "ui",

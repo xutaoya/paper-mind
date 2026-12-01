@@ -1,5 +1,8 @@
 import { assert } from "chai";
-import { createPanelTabObserver } from "../src/modules/ui/chat-panel/PanelTabLifecycle.ts";
+import {
+  createPanelTabObserver,
+  resolveActiveReaderItemID,
+} from "../src/modules/ui/chat-panel/PanelTabLifecycle.ts";
 
 describe("panel tab lifecycle", function () {
   function setup(types = ["library", "reader"]) {
@@ -114,5 +117,68 @@ describe("panel tab lifecycle", function () {
     );
     observer.notify("close");
     assert.equal(calls, 0);
+  });
+
+  it("resolves active reader itemID from mounted reader when ready", function () {
+    const itemID = resolveActiveReaderItemID(
+      { selectedID: "reader-1", selectedType: "reader" },
+      (tabID) => (tabID === "reader-1" ? { itemID: 42 } : undefined),
+    );
+    assert.equal(itemID, 42);
+  });
+
+  it("falls back to Zotero_Tabs tab data while reader iframe is still loading", function () {
+    for (const type of ["reader", "reader-loading", "reader-unloaded"]) {
+      const fromGetTab = resolveActiveReaderItemID(
+        {
+          selectedID: "reader-2",
+          selectedType: type,
+          _getTab: (id) =>
+            id === "reader-2"
+              ? {
+                  tab: {
+                    id: "reader-2",
+                    type,
+                    title: "Paper",
+                    data: { itemID: 99 },
+                  },
+                }
+              : undefined,
+        },
+        () => undefined,
+      );
+      assert.equal(fromGetTab, 99);
+
+      const fromState = resolveActiveReaderItemID(
+        {
+          selectedID: "reader-3",
+          getState: () => [
+            { id: "zotero-pane", type: "library", title: "My Library" },
+            { id: "reader-3", type, title: "Paper", data: { itemID: 108 } },
+          ],
+        },
+        () => ({ itemID: undefined }),
+      );
+      assert.equal(fromState, 108);
+    }
+  });
+
+  it("returns null for non-reader tabs even if tab data has itemID", function () {
+    const itemID = resolveActiveReaderItemID(
+      {
+        selectedID: "zotero-pane",
+        selectedType: "library",
+        _tabs: [
+          {
+            id: "zotero-pane",
+            type: "library",
+            title: "My Library",
+            data: { itemID: 7 },
+          },
+        ],
+      },
+      () => undefined,
+    );
+    assert.isNull(itemID);
   });
 });

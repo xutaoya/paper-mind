@@ -28,6 +28,13 @@ import {
 } from "./HistoryDropdown";
 import { getString } from "../../../utils/locale";
 import { getProviderManager } from "../../providers";
+import { getAntigravityService } from "../../antigravity";
+import {
+  bindAntigravityComposerUI,
+  getAntigravityModelSelectorSummary,
+  populateAntigravityModelDropdown,
+  showAntigravitySetupCard,
+} from "./AntigravityModeUI";
 import { getPref, setPref } from "../../../utils/prefs";
 import {
   formatChatModelSelectorSummary,
@@ -1453,6 +1460,13 @@ export function setupEventHandlers(context: ChatPanelContext): () => void {
     });
   }
 
+  // Antigravity mode toggle icon & inline setup card above the composer
+  disposers.push(
+    bindAntigravityComposerUI(container, () => {
+      updateModelSelectorDisplay(container);
+    }),
+  );
+
   // User bar settings button (visible when not logged in) - open preferences
   const userBarSettingsBtn = container.querySelector(
     "#chat-user-bar-settings-btn",
@@ -2047,12 +2061,19 @@ async function sendMessage(
   const chatHistory = context.container.querySelector(
     "#chat-history",
   ) as HTMLElement | null;
-  const session = chatManager.getActiveSession();
-  if (!session) return;
 
   try {
     const content = presetContent?.trim() || messageInput?.value?.trim();
     if (!content) return;
+
+    let session = chatManager.getActiveSession();
+    if (!session) {
+      await chatManager.init();
+      session = chatManager.getActiveSession();
+    }
+    if (!session) {
+      throw new Error("Chat session is not initialized yet. Please retry.");
+    }
 
     const editController = UserMessageEditController.get(context.container);
     if (editController && !(await editController.prepareEditResend())) {
@@ -2073,14 +2094,27 @@ async function sendMessage(
       }
     }
 
-    // Check provider authentication/readiness
-    const providerManager = getProviderManager();
-    const activeProviderId = providerManager.getActiveProviderId();
-    const activeProvider = providerManager.getActiveProvider();
+    // Check provider authentication/readiness without stalling submitPending on a slow CLI probe
+    const antigravityService = getAntigravityService();
+    if (antigravityService.isAntigravityModeEnabled()) {
+      const snap = antigravityService.getSnapshot();
+      if (
+        snap.checkedAt > 0 &&
+        snap.status !== "ready" &&
+        snap.status !== "checking"
+      ) {
+        showAntigravitySetupCard(context.container);
+        return;
+      }
+    } else {
+      const providerManager = getProviderManager();
+      const activeProviderId = providerManager.getActiveProviderId();
+      const activeProvider = providerManager.getActiveProvider();
 
-    if (!activeProvider?.isReady()) {
-      ztoolkit.log("Provider not ready:", activeProviderId);
-      throw new Error(getString("chat-error-no-provider"));
+      if (!activeProvider?.isReady()) {
+        ztoolkit.log("Provider not ready:", activeProviderId);
+        throw new Error(getString("chat-error-no-provider"));
+      }
     }
 
     const attachmentState = context.getAttachmentState();
@@ -2234,6 +2268,12 @@ export function updateModelSelectorDisplay(container: HTMLElement): void {
     return;
   }
 
+  if (getAntigravityService().isAntigravityModeEnabled()) {
+    modelSelectorText.textContent = getAntigravityModelSelectorSummary();
+    refreshContextUsage();
+    return;
+  }
+
   const providerManager = getProviderManager();
   const activeProvider = providerManager.getActiveProvider();
   if (!activeProvider) {
@@ -2317,6 +2357,13 @@ function populateModelDropdown(
   dropdown: HTMLElement,
   context: ChatPanelContext,
 ): void {
+  if (getAntigravityService().isAntigravityModeEnabled()) {
+    populateAntigravityModelDropdown(container, dropdown, () => {
+      updateModelSelectorDisplay(container);
+      closeModelDropdown(dropdown);
+    });
+    return;
+  }
   const doc = container.ownerDocument!;
   const theme = getCurrentTheme();
   dropdown.textContent = "";

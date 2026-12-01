@@ -804,3 +804,50 @@ paperchat-chat-bookmark-folder-move-invalid = 无法移动到该文件夹
 paperchat-chat-bookmark-toggle-folder = 展开或折叠文件夹
 
 paperchat-chat-bookmark-delete-folder-confirm = 确定删除这个文件夹吗？其中的书签会移到上级目录。
+
+
+paperchat-chat-antigravity-mode = Antigravity 模式
+
+paperchat-chat-antigravity-toggle-title = 切换 Antigravity 外部 Agent 模式
+
+paperchat-chat-antigravity-active-hint = Antigravity 模式已开启
+
+paperchat-chat-antigravity-setup-title = 配置 Antigravity 模式
+
+paperchat-chat-antigravity-setup-desc-not-installed = 未检测到官方 Antigravity CLI（agy）。可一键通过官方脚本安装，或复制命令在终端手动安装。
+
+paperchat-chat-antigravity-setup-desc-need-login = 已检测到 Antigravity CLI（{ $version }），请先登录你的 Google 账号以启用 Antigravity 模式。
+
+paperchat-chat-antigravity-setup-desc-error = Antigravity 环境检测失败：{ $error }
+
+paperchat-chat-antigravity-install-btn = 下载并安装 Antigravity CLI
+
+paperchat-chat-antigravity-installing-btn = 正在安装…
+
+paperchat-chat-antigravity-install-confirm = 将运行 Google 官方脚本安装 Antigravity CLI（{ $command }）。是否继续？
+
+paperchat-chat-antigravity-login-btn = 登录 Google 账号
+
+paperchat-chat-antigravity-logging-in-btn = 等待登录完成…
+
+paperchat-chat-antigravity-copy-cmd-btn = 复制安装命令
+
+paperchat-chat-antigravity-copied-cmd = 已复制官方安装命令
+
+paperchat-chat-antigravity-recheck-btn = 重新检测
+
+paperchat-chat-antigravity-open-settings-btn = 打开设置
+
+paperchat-chat-antigravity-cancel-btn = 取消
+
+paperchat-chat-antigravity-refresh-models = 刷新 Antigravity 模型
+
+paperchat-chat-antigravity-default-model = 默认模型
+
+paperchat-chat-antigravity-permission-title = Antigravity 权限请求
+
+paperchat-chat-antigravity-permission-allow = 允许
+
+paperchat-chat-antigravity-permission-deny = 拒绝
+
+paperchat-chat-antigravity-not-ready = Antigravity 尚未就绪，请先完成安装和登录。

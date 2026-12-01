@@ -22,6 +22,18 @@ let activeTag: string | null = null;
 let cacheSearch = "";
 let tagFilter = "";
 const MINERU_PREFS_BOUND = Symbol("paperchat.mineruPrefsBound");
+const HTML_NS = "http://www.w3.org/1999/xhtml";
+
+function createHtmlElement<K extends keyof HTMLElementTagNameMap>(
+  doc: Document,
+  tag: K,
+): HTMLElementTagNameMap[K] {
+  return (
+    typeof doc.createElementNS === "function"
+      ? doc.createElementNS(HTML_NS, tag)
+      : doc.createElement(tag)
+  ) as HTMLElementTagNameMap[K];
+}
 
 function statusLabel(status: MineruLibraryRow["runtimeStatus"]): string {
   switch (status) {
@@ -125,7 +137,7 @@ function renderCollectionTree(
   node: MineruCollectionNode,
   container: HTMLElement,
 ): void {
-  const button = doc.createElement("button");
+  const button = createHtmlElement(doc, "button");
   button.type = "button";
   button.className =
     activeCollectionKey === node.key
@@ -133,18 +145,18 @@ function renderCollectionTree(
       : "mineru-pref-tree-item";
   button.style.paddingLeft = `${8 + node.depth * 14}px`;
 
-  const main = doc.createElement("span");
+  const main = createHtmlElement(doc, "span");
   main.className = "mineru-pref-tree-main";
   if (node.depth > 0) {
     main.appendChild(createFolderIcon(doc));
   }
-  const label = doc.createElement("span");
+  const label = createHtmlElement(doc, "span");
   label.className = "mineru-pref-tree-label";
   label.textContent = node.name;
   label.title = node.name;
   main.appendChild(label);
 
-  const count = doc.createElement("span");
+  const count = createHtmlElement(doc, "span");
   count.className = "mineru-pref-tree-count";
   count.textContent = String(node.count);
 
@@ -184,16 +196,16 @@ function renderTagList(doc: Document, scopeAttachments: Zotero.Item[]): void {
     !query ? true : tag.name.toLowerCase().includes(query),
   );
   for (const tag of tags) {
-    const button = doc.createElement("button");
+    const button = createHtmlElement(doc, "button");
     button.type = "button";
     button.className =
       activeTag === tag.name
         ? "mineru-pref-tag-item is-active"
         : "mineru-pref-tag-item";
-    const marker = doc.createElement("span");
+    const marker = createHtmlElement(doc, "span");
     marker.className = "mineru-pref-tag-marker";
     marker.style.background = tag.color;
-    const label = doc.createElement("span");
+    const label = createHtmlElement(doc, "span");
     label.className = "mineru-pref-tag-label";
     label.textContent = `#${tag.name}`;
     label.title = `#${tag.name}`;
@@ -206,7 +218,7 @@ function renderTagList(doc: Document, scopeAttachments: Zotero.Item[]): void {
     container.appendChild(button);
   }
   if (tags.length === 0) {
-    const empty = doc.createElement("div");
+    const empty = createHtmlElement(doc, "div");
     empty.className = "mineru-pref-tags-empty";
     empty.textContent = getString("pref-mineru-cache-tags-empty");
     container.appendChild(empty);
@@ -269,52 +281,53 @@ async function renderMineruCacheUI(doc: Document): Promise<void> {
 
   list.textContent = "";
   if (rows.length === 0) {
-    const empty = doc.createElement("div");
+    const empty = createHtmlElement(doc, "div");
     empty.className = "mineru-pref-empty";
     empty.textContent = getString("pref-mineru-cache-empty");
     list.appendChild(empty);
     return;
   }
 
-  const table = doc.createElement("table");
+  const table = createHtmlElement(doc, "table");
   table.className = "mineru-pref-table";
 
-  const header = doc.createElement("thead");
-  const headerRow = doc.createElement("tr");
+  const header = createHtmlElement(doc, "thead");
+  const headerRow = createHtmlElement(doc, "tr");
 
-  const selectHeader = doc.createElement("th");
+  const selectHeader = createHtmlElement(doc, "th");
   selectHeader.className = "mineru-pref-col-select";
-  const selectAll = doc.createElement("input");
+  const selectAll = createHtmlElement(doc, "input");
   selectAll.type = "checkbox";
   selectAll.id = "pref-mineru-cache-select-all";
   selectAll.title = getString("pref-mineru-cache-start-selected");
   selectAll.addEventListener("change", () => {
     for (const checkbox of getRowSelectCheckboxes(doc)) {
       checkbox.checked = selectAll.checked;
+      syncRowSelectedClass(checkbox);
     }
   });
   selectHeader.appendChild(selectAll);
 
-  const statusHeader = doc.createElement("th");
+  const statusHeader = createHtmlElement(doc, "th");
   statusHeader.className = "mineru-pref-col-status";
   statusHeader.title = getString("pref-mineru-cache-col-status");
 
-  const titleHeader = doc.createElement("th");
+  const titleHeader = createHtmlElement(doc, "th");
   titleHeader.textContent = getString("pref-mineru-cache-col-title");
 
-  const authorHeader = doc.createElement("th");
+  const authorHeader = createHtmlElement(doc, "th");
   authorHeader.className = "mineru-pref-col-author";
   authorHeader.textContent = getString("pref-mineru-cache-col-author");
 
-  const yearHeader = doc.createElement("th");
+  const yearHeader = createHtmlElement(doc, "th");
   yearHeader.className = "mineru-pref-col-year";
   yearHeader.textContent = getString("pref-mineru-cache-col-year");
 
-  const dateHeader = doc.createElement("th");
+  const dateHeader = createHtmlElement(doc, "th");
   dateHeader.className = "mineru-pref-col-date";
   dateHeader.textContent = getString("pref-mineru-cache-col-date-added");
 
-  const actionHeader = doc.createElement("th");
+  const actionHeader = createHtmlElement(doc, "th");
   actionHeader.className = "mineru-pref-col-action";
 
   headerRow.appendChild(selectHeader);
@@ -327,65 +340,84 @@ async function renderMineruCacheUI(doc: Document): Promise<void> {
   header.appendChild(headerRow);
   table.appendChild(header);
 
-  const body = doc.createElement("tbody");
+  const body = createHtmlElement(doc, "tbody");
   for (const row of rows) {
-    const tableRow = doc.createElement("tr");
+    const tableRow = createHtmlElement(doc, "tr");
 
-    const selectCell = doc.createElement("td");
+    const selectCell = createHtmlElement(doc, "td");
     selectCell.className = "mineru-pref-col-select";
-    const checkbox = doc.createElement("input");
+    const checkbox = createHtmlElement(doc, "input");
     checkbox.type = "checkbox";
     checkbox.className = "mineru-cache-row-select";
     checkbox.dataset.cacheKey = row.cacheKey;
     checkbox.disabled = row.runtimeStatus === "missing";
-    checkbox.addEventListener("change", () => syncSelectAllState(doc));
+    checkbox.addEventListener("change", () => {
+      syncRowSelectedClass(checkbox);
+      syncSelectAllState(doc);
+    });
     selectCell.appendChild(checkbox);
     tableRow.appendChild(selectCell);
 
-    const statusCell = doc.createElement("td");
+    if (!checkbox.disabled) {
+      tableRow.classList.add("is-selectable");
+      tableRow.addEventListener("click", (event) => {
+        const target = event.target as Element | null;
+        if (target?.closest?.("input, button, a")) {
+          return;
+        }
+        if (doc.defaultView?.getSelection?.()?.toString()) {
+          return;
+        }
+        checkbox.checked = !checkbox.checked;
+        syncRowSelectedClass(checkbox);
+        syncSelectAllState(doc);
+      });
+    }
+
+    const statusCell = createHtmlElement(doc, "td");
     statusCell.className = "mineru-pref-col-status";
-    const statusDot = doc.createElement("span");
+    const statusDot = createHtmlElement(doc, "span");
     statusDot.className = `mineru-pref-status-dot is-${row.runtimeStatus}`;
     statusDot.title = row.errorMessage
       ? `${statusLabel(row.runtimeStatus)}: ${row.errorMessage}`
       : statusLabel(row.runtimeStatus);
     statusCell.appendChild(statusDot);
 
-    const titleCell = doc.createElement("td");
+    const titleCell = createHtmlElement(doc, "td");
     titleCell.className = "mineru-pref-title-cell";
-    const titleText = doc.createElement("div");
+    const titleText = createHtmlElement(doc, "div");
     titleText.className = "mineru-pref-title-main";
     titleText.textContent = row.title;
     titleCell.appendChild(titleText);
     if (row.fileName && row.fileName !== row.title) {
-      const fileText = doc.createElement("div");
+      const fileText = createHtmlElement(doc, "div");
       fileText.className = "mineru-pref-title-sub";
       fileText.textContent = row.fileName;
       titleCell.appendChild(fileText);
     }
     if (row.errorMessage) {
-      const errorText = doc.createElement("div");
+      const errorText = createHtmlElement(doc, "div");
       errorText.className = "mineru-pref-title-error";
       errorText.textContent = row.errorMessage;
       titleCell.appendChild(errorText);
     }
 
-    const authorCell = doc.createElement("td");
+    const authorCell = createHtmlElement(doc, "td");
     authorCell.className = "mineru-pref-col-author";
     authorCell.textContent = row.creators;
 
-    const yearCell = doc.createElement("td");
+    const yearCell = createHtmlElement(doc, "td");
     yearCell.className = "mineru-pref-col-year";
     yearCell.textContent = row.year;
 
-    const dateCell = doc.createElement("td");
+    const dateCell = createHtmlElement(doc, "td");
     dateCell.className = "mineru-pref-col-date";
     dateCell.textContent = row.dateAdded;
 
-    const actionCell = doc.createElement("td");
+    const actionCell = createHtmlElement(doc, "td");
     actionCell.className = "mineru-pref-col-action";
     if (row.runtimeStatus !== "uncached" && row.runtimeStatus !== "missing") {
-      const deleteBtn = doc.createElement("button");
+      const deleteBtn = createHtmlElement(doc, "button");
       deleteBtn.type = "button";
       deleteBtn.className = "mineru-pref-link-danger";
       deleteBtn.textContent = getString("pref-mineru-cache-delete-one");
@@ -440,6 +472,11 @@ function getSelectedCacheKeys(doc: Document): string[] {
     .filter((key): key is string => Boolean(key));
 }
 
+function syncRowSelectedClass(checkbox: HTMLInputElement): void {
+  const row = checkbox.closest("tr");
+  row?.classList.toggle("is-selected", checkbox.checked);
+}
+
 function syncSelectAllState(doc: Document): void {
   const selectAll = doc.getElementById(
     "pref-mineru-cache-select-all",
@@ -449,6 +486,7 @@ function syncSelectAllState(doc: Document): void {
   }
   const boxes = getRowSelectCheckboxes(doc);
   const checkedCount = boxes.filter((box) => box.checked).length;
+  selectAll.disabled = boxes.length === 0;
   selectAll.checked = boxes.length > 0 && checkedCount === boxes.length;
   selectAll.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
 }

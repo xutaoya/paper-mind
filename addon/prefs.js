@@ -42,3 +42,10 @@ pref("webSearchProvider", "auto"); // Web 搜索后端
 pref("agentMaxPlanningIterations", 30); // 单个 agent turn 的最大 planning 轮次
 pref("quickActions", "");
 pref("readingStatsStyleImportFingerprint", "");
+
+// Antigravity Mode Settings
+pref("chatEngineMode", "api");
+pref("antigravityBinaryPath", "");
+pref("antigravityModel", "");
+pref("antigravitySandbox", true);
+pref("antigravityEnableZoteroMcp", true);

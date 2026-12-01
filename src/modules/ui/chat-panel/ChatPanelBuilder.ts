@@ -15,6 +15,7 @@ import { HTML_NS } from "./types";
 import { monitorChatPanelRoot } from "./chatUIFontScale";
 import { createUiChevron } from "./UiChevron";
 import { createWindowPinIcon } from "./FloatingWindowPin";
+import { createAntigravityComposerSection } from "./AntigravityModeUI";
 
 /**
  * Helper to create an element with styles (using proper HTML namespace for XHTML)
@@ -853,7 +854,26 @@ export function createChatContainer(
   });
 
   const contextItemBanner = createContextItemBanner(doc, theme);
-  inputWrapper.appendChild(contextItemBanner);
+  const antigravitySection = createAntigravityComposerSection(doc, theme);
+
+  const composerTopBar = createElement(
+    doc,
+    "div",
+    {
+      display: "flex",
+      alignItems: "center",
+      gap: "8px",
+      padding: "8px 14px 2px",
+      flexShrink: "0",
+      boxSizing: "border-box",
+      position: "relative",
+      zIndex: "1",
+    },
+    { id: "chat-composer-top-bar", class: "chat-composer-top-bar" },
+  );
+  composerTopBar.appendChild(contextItemBanner);
+  composerTopBar.appendChild(antigravitySection.toggleBtn);
+  inputWrapper.appendChild(composerTopBar);
 
   const editMessageBanner = createElement(
     doc,
@@ -913,7 +933,7 @@ export function createChatContainer(
       width: "100%",
       minHeight: "44px",
       maxHeight: "200px",
-      padding: "14px 16px",
+      padding: "8px 16px 14px",
       border: "none",
       boxSizing: "border-box",
       fontFamily: "inherit",
@@ -1229,6 +1249,7 @@ export function createChatContainer(
 
   composerFloat.appendChild(turnQueue);
   composerFloat.appendChild(quickActionsBar);
+  composerFloat.appendChild(antigravitySection.setupCard);
   composerFrame.appendChild(inputWrapper);
   composerFrame.appendChild(focusFx);
   composerFloat.appendChild(composerFrame);

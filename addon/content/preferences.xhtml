@@ -30,6 +30,13 @@
       <html:button
         type="button"
         class="paperchat-prefs-nav-item"
+        data-pref-section="antigravity"
+        aria-controls="pref-section-antigravity"
+        data-l10n-id="pref-nav-antigravity"
+      ></html:button>
+      <html:button
+        type="button"
+        class="paperchat-prefs-nav-item"
         data-pref-section="pdf"
         aria-controls="pref-section-pdf"
         data-l10n-id="pref-nav-pdf"
@@ -782,6 +789,307 @@
           ></button>
           <label id="pref-aisummary-status" role="status"></label>
         </html:div>
+      </html:section>
+
+      <html:section
+        id="pref-section-antigravity"
+        class="paperchat-prefs-panel"
+        data-pref-section="antigravity"
+        hidden="true"
+      >
+        <html:h2
+          class="paperchat-prefs-panel-title"
+          data-l10n-id="pref-nav-antigravity"
+        ></html:h2>
+
+        <html:p
+          class="paperchat-prefs-description paperchat-antigravity-lead"
+          data-l10n-id="pref-antigravity-desc"
+        ></html:p>
+
+        <!-- Hero Status Card -->
+        <html:div
+          id="pref-antigravity-hero"
+          class="paperchat-antigravity-hero"
+          data-status="checking"
+        >
+          <html:div class="paperchat-antigravity-hero-head">
+            <html:div class="paperchat-antigravity-hero-brand">
+              <html:div
+                class="paperchat-antigravity-brand-tile"
+                aria-hidden="true"
+              >
+                <html:img
+                  class="paperchat-antigravity-brand-icon"
+                  src="chrome://__addonRef__/content/icons/antigravity.svg"
+                  width="22"
+                  height="22"
+                  alt=""
+                />
+              </html:div>
+              <html:div class="paperchat-antigravity-hero-identity">
+                <html:div class="paperchat-antigravity-hero-title-row">
+                  <html:span class="paperchat-antigravity-hero-title"
+                    >Antigravity CLI</html:span
+                  >
+                  <html:span
+                    id="pref-antigravity-status-badge"
+                    class="paperchat-antigravity-status-badge"
+                    data-status="checking"
+                    data-l10n-id="pref-antigravity-status-checking"
+                  ></html:span>
+                </html:div>
+                <html:p
+                  id="pref-antigravity-status-detail"
+                  class="paperchat-antigravity-hero-subtitle"
+                  data-l10n-id="pref-antigravity-status-detail-checking"
+                ></html:p>
+              </html:div>
+            </html:div>
+
+            <html:div class="paperchat-antigravity-hero-actions">
+              <html:button
+                id="pref-antigravity-install-btn"
+                type="button"
+                class="paperchat-antigravity-btn paperchat-antigravity-btn--primary"
+                data-l10n-id="pref-antigravity-install"
+                hidden="true"
+              ></html:button>
+              <html:button
+                id="pref-antigravity-login-btn"
+                type="button"
+                class="paperchat-antigravity-btn paperchat-antigravity-btn--primary"
+                data-l10n-id="pref-antigravity-login"
+                hidden="true"
+              ></html:button>
+              <html:button
+                id="pref-antigravity-update-btn"
+                type="button"
+                class="paperchat-antigravity-btn"
+                data-l10n-id="pref-antigravity-update"
+                hidden="true"
+              ></html:button>
+              <html:button
+                id="pref-antigravity-recheck-btn"
+                type="button"
+                class="paperchat-antigravity-btn"
+                data-l10n-id="pref-antigravity-recheck"
+              ></html:button>
+            </html:div>
+          </html:div>
+
+          <!-- Detected Environment Metadata Strip -->
+          <html:div
+            id="pref-antigravity-meta-strip"
+            class="paperchat-antigravity-meta-strip"
+            hidden="true"
+          >
+            <html:div
+              class="paperchat-antigravity-meta-item paperchat-antigravity-meta-item--path"
+            >
+              <html:span
+                class="paperchat-antigravity-meta-label"
+                data-l10n-id="pref-antigravity-meta-path"
+              ></html:span>
+              <html:code
+                id="pref-antigravity-detected-path"
+                class="paperchat-antigravity-meta-value paperchat-antigravity-path"
+              ></html:code>
+            </html:div>
+            <html:div class="paperchat-antigravity-meta-item">
+              <html:span
+                class="paperchat-antigravity-meta-label"
+                data-l10n-id="pref-antigravity-meta-models"
+              ></html:span>
+              <html:span
+                id="pref-antigravity-model-count"
+                class="paperchat-antigravity-meta-value paperchat-antigravity-meta-mono"
+                >—</html:span
+              >
+            </html:div>
+            <html:div class="paperchat-antigravity-meta-item">
+              <html:span
+                class="paperchat-antigravity-meta-label"
+                data-l10n-id="pref-antigravity-meta-protocol"
+              ></html:span>
+              <html:span
+                class="paperchat-antigravity-meta-value paperchat-antigravity-meta-mono"
+                >ACP v1 · Local MCP</html:span
+              >
+            </html:div>
+          </html:div>
+
+          <!-- Official Install Command (shown when not installed or on error) -->
+          <html:div
+            id="pref-antigravity-install-box"
+            class="paperchat-antigravity-cmd-bar"
+            hidden="true"
+          >
+            <html:span
+              class="paperchat-antigravity-cmd-prompt"
+              aria-hidden="true"
+              >$</html:span
+            >
+            <html:code
+              id="pref-antigravity-install-cmd"
+              class="paperchat-antigravity-cmd"
+            ></html:code>
+            <html:button
+              id="pref-antigravity-copy-cmd-btn"
+              type="button"
+              class="paperchat-antigravity-btn paperchat-antigravity-btn--compact"
+              data-l10n-id="pref-antigravity-copy-short"
+            ></html:button>
+          </html:div>
+
+          <!-- Live Installer / CLI Output Log Drawer -->
+          <html:div
+            id="pref-antigravity-log-drawer"
+            class="paperchat-antigravity-log-drawer"
+            hidden="true"
+          >
+            <html:div class="paperchat-antigravity-log-header">
+              <html:span
+                class="paperchat-antigravity-log-title"
+                data-l10n-id="pref-antigravity-logs"
+              ></html:span>
+              <html:button
+                id="pref-antigravity-clear-log-btn"
+                type="button"
+                class="paperchat-antigravity-btn paperchat-antigravity-btn--ghost"
+                data-l10n-id="pref-antigravity-clear-logs"
+              ></html:button>
+            </html:div>
+            <html:pre
+              id="pref-antigravity-log-output"
+              class="paperchat-antigravity-log"
+            ></html:pre>
+          </html:div>
+        </html:div>
+
+        <!-- Runtime & Model Settings Group -->
+        <html:div class="paperchat-antigravity-group">
+          <html:h3
+            class="paperchat-antigravity-group-title"
+            data-l10n-id="pref-antigravity-section-runtime"
+          ></html:h3>
+
+          <html:div class="paperchat-antigravity-card">
+            <html:div class="paperchat-prefs-setting paperchat-antigravity-row">
+              <html:div class="paperchat-prefs-setting-copy">
+                <html:label
+                  for="pref-antigravity-model-select"
+                  class="paperchat-prefs-setting-label"
+                  data-l10n-id="pref-antigravity-default-model"
+                ></html:label>
+                <html:p
+                  class="paperchat-prefs-description"
+                  data-l10n-id="pref-antigravity-default-model-desc"
+                ></html:p>
+              </html:div>
+              <menulist
+                id="pref-antigravity-model-select"
+                class="paperchat-antigravity-menulist"
+              >
+                <menupopup id="pref-antigravity-model-popup"></menupopup>
+              </menulist>
+            </html:div>
+
+            <html:div class="paperchat-prefs-setting paperchat-antigravity-row">
+              <html:div class="paperchat-prefs-setting-copy">
+                <html:div class="paperchat-antigravity-label-row">
+                  <html:label
+                    id="pref-antigravity-sandbox-label"
+                    for="pref-antigravity-sandbox"
+                    class="paperchat-prefs-setting-label"
+                    data-l10n-id="pref-antigravity-sandbox"
+                  ></html:label>
+                  <html:span
+                    class="paperchat-antigravity-pill-tag"
+                    data-l10n-id="pref-antigravity-recommended"
+                  ></html:span>
+                </html:div>
+                <html:p
+                  class="paperchat-prefs-description"
+                  data-l10n-id="pref-antigravity-sandbox-desc"
+                ></html:p>
+              </html:div>
+              <checkbox
+                id="pref-antigravity-sandbox"
+                native="true"
+                aria-labelledby="pref-antigravity-sandbox-label"
+              />
+            </html:div>
+
+            <html:div class="paperchat-prefs-setting paperchat-antigravity-row">
+              <html:div class="paperchat-prefs-setting-copy">
+                <html:label
+                  id="pref-antigravity-enable-mcp-label"
+                  for="pref-antigravity-enable-mcp"
+                  class="paperchat-prefs-setting-label"
+                  data-l10n-id="pref-antigravity-enable-mcp"
+                ></html:label>
+                <html:p
+                  class="paperchat-prefs-description"
+                  data-l10n-id="pref-antigravity-enable-mcp-desc"
+                ></html:p>
+              </html:div>
+              <checkbox
+                id="pref-antigravity-enable-mcp"
+                native="true"
+                aria-labelledby="pref-antigravity-enable-mcp-label"
+              />
+            </html:div>
+          </html:div>
+        </html:div>
+
+        <!-- Advanced Options (Custom Binary Path) -->
+        <html:details
+          id="pref-antigravity-advanced"
+          class="paperchat-antigravity-advanced"
+        >
+          <html:summary
+            class="paperchat-antigravity-advanced-summary"
+            data-l10n-id="pref-advanced-options"
+          ></html:summary>
+
+          <html:div class="paperchat-antigravity-advanced-body">
+            <html:div class="paperchat-prefs-field">
+              <html:label
+                for="pref-antigravity-binary-path"
+                class="paperchat-prefs-setting-label"
+                data-l10n-id="pref-antigravity-binary-path"
+              ></html:label>
+              <html:p
+                class="paperchat-prefs-description"
+                data-l10n-id="pref-antigravity-binary-path-desc"
+              ></html:p>
+              <html:div
+                class="paperchat-prefs-control-row paperchat-antigravity-path-row"
+              >
+                <html:input
+                  id="pref-antigravity-binary-path"
+                  class="paperchat-antigravity-path-input"
+                  type="text"
+                  placeholder="/Users/you/.local/bin/agy"
+                ></html:input>
+                <html:button
+                  id="pref-antigravity-clear-path-btn"
+                  type="button"
+                  class="paperchat-antigravity-btn"
+                  data-l10n-id="pref-antigravity-clear-path"
+                  hidden="true"
+                ></html:button>
+              </html:div>
+            </html:div>
+          </html:div>
+        </html:details>
+
+        <!-- Privacy & Architecture Footnote -->
+        <html:p
+          class="paperchat-antigravity-footnote"
+          data-l10n-id="pref-antigravity-footnote"
+        ></html:p>
       </html:section>
     </html:div>
   </html:div>

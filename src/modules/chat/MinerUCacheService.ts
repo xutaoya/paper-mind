@@ -38,6 +38,21 @@ export function buildMineruCacheKey(
   return `${libraryID}_${attachmentKey}`;
 }
 
+export function parseMineruCacheKey(
+  cacheKey: string,
+): { libraryID: number; attachmentKey: string } | null {
+  const match = cacheKey.trim().match(/^(\d+)_(.+)$/);
+  if (!match) {
+    return null;
+  }
+  const libraryID = Number(match[1]);
+  const attachmentKey = match[2].trim();
+  if (!Number.isSafeInteger(libraryID) || !attachmentKey) {
+    return null;
+  }
+  return { libraryID, attachmentKey };
+}
+
 export function isCacheRecordFresh(
   record: MineruCacheRecord,
   fileSize: number,
@@ -384,15 +399,21 @@ class MinerUCacheService {
   ): Promise<Zotero.Item[]> {
     const index = await this.loadIndex();
     const attachments: Zotero.Item[] = [];
+    const seen = new Set<string>();
     for (const cacheKey of cacheKeys) {
       const record = index[cacheKey];
-      if (!record) {
+      const ref = record
+        ? { libraryID: record.libraryID, attachmentKey: record.attachmentKey }
+        : parseMineruCacheKey(cacheKey);
+      if (!ref) {
         continue;
       }
-      const attachment = getZoteroItemByKey(
-        record.libraryID,
-        record.attachmentKey,
-      );
+      const resolvedKey = buildMineruCacheKey(ref.libraryID, ref.attachmentKey);
+      if (seen.has(resolvedKey)) {
+        continue;
+      }
+      seen.add(resolvedKey);
+      const attachment = getZoteroItemByKey(ref.libraryID, ref.attachmentKey);
       if (!attachment?.isPDFAttachment?.()) {
         continue;
       }

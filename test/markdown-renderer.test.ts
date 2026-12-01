@@ -3074,4 +3074,83 @@ describe("markdown renderer math", function () {
       (globalThis as { Zotero?: unknown }).Zotero = originalZotero;
     }
   });
+
+  it("renders tagged display math immediately following list items and inline colons without falling back to raw code", function () {
+    const originalZotero = (globalThis as { Zotero?: unknown }).Zotero;
+    const originalDOMParser = (globalThis as { DOMParser?: unknown }).DOMParser;
+    (globalThis as { Zotero?: unknown }).Zotero = {
+      getMainWindow: () => null,
+    };
+    const doc = new FakeDocument();
+    const parsedMarkups: string[] = [];
+    (globalThis as { DOMParser?: unknown }).DOMParser = class {
+      parseFromString(markup: string) {
+        parsedMarkups.push(markup);
+        const mathEl = Object.assign(new FakeElement(doc, "math"), {
+          localName: "math",
+          namespaceURI: "http://www.w3.org/1998/Math/MathML",
+          textContent: markup,
+        });
+        return {
+          querySelector: () => null,
+          documentElement: mathEl,
+        };
+      }
+    };
+    Object.assign(doc, {
+      importNode: (node: FakeElement) => new FakeElement(doc, node.tagName),
+    });
+
+    const markdown = [
+      "2. **理想逆映射**：在扭曲后的点 $(i', j')$ 处，理想的逆偏移量应当定义在坐标 $(i', j')$ 上：",
+      "   $$",
+      "   \\phi_{i',j',1}^{\\text{inv}} = -\\phi_{i,j,1}^{\\text{nr}}, \\quad \\phi_{i',j',2}^{\\text{inv}} = -\\phi_{i,j,2}^{\\text{nr}} \\tag{15}",
+      "   $$",
+      "3. **离散网格最近邻搜索**：缩小搜索空间并提升计算效率： $$",
+      "   (i'^*, j'^*) = \\arg\\min_{\\{i', j'\\} \\in R_{u,v}} \\sqrt{(u - i')^2 + (v - j')^2} \\tag{16}",
+      "   $$",
+      "4. **逆形变场赋值**：直接赋值：$$\\phi_{u,v,1}^{\\text{inv}} = -\\phi_{i^*,j^*,1}^{\\text{nr}} \\tag{17}$$",
+    ].join("\n");
+
+    try {
+      const root = new FakeElement(doc, "div");
+      renderMarkdownToElement(
+        root as unknown as HTMLElement,
+        markdown,
+        "tagged-list-math",
+      );
+
+      assert.equal(
+        collectByTag(root, "code").length,
+        0,
+        "display equations with \\tag should not fall back to raw <code>",
+      );
+      const allNodes: FakeElement[] = [];
+      const walk = (node: FakeElement) => {
+        allNodes.push(node);
+        for (const child of node.children) {
+          walk(child);
+        }
+      };
+      walk(root);
+
+      const displayBlocks = allNodes.filter(
+        (node) => node.getAttribute("class") === "md-math-scroll",
+      );
+      assert.lengthOf(displayBlocks, 3);
+      assert.deepEqual(
+        displayBlocks.map((node) => node.getAttribute("data-equation-number")),
+        ["15", "16", "17"],
+      );
+      assert.equal(
+        parsedMarkups.filter((markup) => markup.includes('display="block"'))
+          .length,
+        3,
+      );
+      assert.isAtLeast(collectByTag(root, "math").length, 5);
+    } finally {
+      (globalThis as { Zotero?: unknown }).Zotero = originalZotero;
+      (globalThis as { DOMParser?: unknown }).DOMParser = originalDOMParser;
+    }
+  });
 });

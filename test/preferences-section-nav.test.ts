@@ -11,6 +11,7 @@ describe("preferences section navigation", function () {
 
     assert.include(markup, 'id="pref-section-nav"');
     assert.include(markup, 'data-pref-section="models"');
+    assert.include(markup, 'data-pref-section="antigravity"');
     assert.include(markup, 'data-pref-section="pdf"');
     assert.include(markup, 'data-pref-section="web-search"');
     assert.include(markup, 'data-pref-section="ui"');

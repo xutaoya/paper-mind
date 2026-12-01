@@ -497,6 +497,82 @@ export class ToolPermissionManager {
     return this.decider.decide(request, descriptor);
   }
 
+  hasApprovalChannel(): boolean {
+    return Boolean(this.approvalHandler || this.approvalObservers.size > 0);
+  }
+
+  /**
+   * Request inline user approval for an external agent tool (e.g. Antigravity ACP)
+   * using PaperMind's native inline approval panel and session/always policy cache.
+   */
+  async requestExternalApproval(
+    request: ToolPermissionRequest,
+    descriptor: ToolPermissionDescriptor,
+    abortSignal?: AbortSignal,
+  ): Promise<ToolPermissionDecision> {
+    if (abortSignal?.aborted) {
+      return {
+        verdict: "deny",
+        mode: "ask",
+        scope: "once",
+        descriptor,
+        reason: `Tool ${descriptor.name} approval cancelled.`,
+      };
+    }
+
+    const matchedPolicy = this.consumeOrGetPolicy(
+      descriptor.name as PaperToolName,
+      request.sessionId,
+    );
+    if (matchedPolicy) {
+      return this.buildDecisionFromPolicy(descriptor, matchedPolicy);
+    }
+
+    if (!this.hasApprovalChannel()) {
+      return {
+        verdict: "deny",
+        mode: "ask",
+        scope: "once",
+        descriptor,
+        reason: `Tool ${descriptor.name} requires approval, but no approval channel is available.`,
+      };
+    }
+
+    const approvalRequest = this.createApprovalRequest(request, descriptor);
+    let settled = false;
+    const decisionPromise = new Promise<ToolPermissionDecision>((resolve) => {
+      this.pendingApprovals.set(approvalRequest.id, {
+        request: approvalRequest,
+        resolve: (decision) => {
+          settled = true;
+          resolve(decision);
+        },
+      });
+    });
+
+    const onAbort = () => {
+      if (settled) return;
+      const pending = this.pendingApprovals.get(approvalRequest.id);
+      if (!pending) return;
+      this.finalizePendingApproval(approvalRequest.id, pending, {
+        verdict: "deny",
+        mode: "ask",
+        scope: "once",
+        descriptor,
+        reason: `Tool ${descriptor.name} approval cancelled.`,
+      });
+    };
+    abortSignal?.addEventListener("abort", onAbort, { once: true });
+
+    this.notifyApprovalRequested(approvalRequest);
+
+    try {
+      return await decisionPromise;
+    } finally {
+      abortSignal?.removeEventListener("abort", onAbort);
+    }
+  }
+
   listPendingApprovals(sessionId?: string): ToolApprovalRequest[] {
     return [...this.pendingApprovals.values()]
       .map((entry) => entry.request)

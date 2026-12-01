@@ -8,8 +8,12 @@ const SOURCE_SELECTOR = "[data-math-preview-source]";
 const PREVIEW_ID = "paperchat-math-formula-preview";
 const referenceTargets = new WeakMap<HTMLElement, HTMLElement>();
 const EQUATION_NUMBER = "(?:[A-Za-z]\\.?)?\\d+(?:\\.\\d+)*[A-Za-z]?";
+const EXPLICIT_EQUATION_NOUN =
+  "公式|方程(?:式)?|(?:不|恒)?等式|表达式|算式|式子|(?:递推|关系|解析|近似|展开|定义|约束|目标|判别|更新|迭代|损失|优化|特征|守恒|变换|计算|估计)式|(?:其|文|原文|论文|本文|正文|前文|后文|上文|下文|附录|补充材料|本节|该节|本章|该章)中式|(?:对比|相比|比较)式|\\beq(?:uation|n)?s?\\.?";
+const NON_EQUATION_SHI_PREFIX =
+  "(?:形|方|模|格|样|范|款|程|仪|招|制|版|图|句|体|因|正|显|隐|闭|开|新|旧|老|中|西|美|欧|日|韩|港|台|流|批|块|链|树|网|塔|多项|单项|行列|合成|组合|混合|嵌入|分布|交互|启发|渐进|递进|增量|递归|生成|对抗|监督|扩散|跳跃|螺旋|爆发|瀑布|阶梯|一站|便携|沉浸|响应|声明|命令|函数|级联|串联|并联|开放|封闭|流水线|插拔|手持|可穿戴|自回归|自监督|非监督)";
 const EQUATION_REFERENCE_PREFIX = new RegExp(
-  `(?:公式|方程(?:式)?|(?:不|恒)?等式|表达式|算式|式子|(?:递推|关系|解析|近似|展开|定义|约束|目标|判别)式|\\beq(?:uation|n)?s?\\.?|(?:^|[\\s:：，,、；;。！？!?（(【\\[「『“"‘'《\\-–—~～/]|如|由|见|从|按|用|的|下|上|即|是|为|此|故|将|把|对|于|与|及|和|该|本|其|到|至|在|或|而|则|且|但|若|使|令|以|经|向|据|依|同|看|得|有|取|记|根据|通过|结合|代入|带入|参照|参考|利用|依据|联立|采用|引入|满足|符合|对应|对比|相比|比较|写成|写作|记作|称作|给出|参阅|遵循|沿用|推出)式)\\s*(?:[（(]\\s*${EQUATION_NUMBER}\\s*[)）]\\s*(?:[,，、]\\s*(?:\\b(?:and|or)\\b|和|及|与|或)?|[\\-–—~～]|\\b(?:and|or|to)\\b|和|及|与|或|至|到)\\s*)*$`,
+  `(?:${EXPLICIT_EQUATION_NOUN}|(?<!${NON_EQUATION_SHI_PREFIX})式)\\s*(?:[（(]\\s*${EQUATION_NUMBER}\\s*[)）]\\s*(?:[,，、]\\s*(?:\\b(?:and|or)\\b|和|及|与|或)?|[\\-–—~～]|\\b(?:and|or|to)\\b|和|及|与|或|至|到)\\s*)*$`,
   "i",
 );
 
@@ -30,7 +34,7 @@ export function getMathEquationNumbers(latex: string): string[] {
   };
 
   const tagPattern = new RegExp(
-    `\\\\tag\\*?\\s*\\{\\s*[（(]?\\s*(${EQUATION_NUMBER})\\s*[)）]?\\s*\\}`,
+    `\\\\tag\\*?\\s*\\{\\s*(?:\\\\(?:text|mathrm|textbf)\\s*\\{\\s*)?[（(]?\\s*(${EQUATION_NUMBER})\\s*[)）]?\\s*\\}?\\s*\\}`,
     "g",
   );
   for (const match of latex.matchAll(tagPattern)) {
@@ -39,7 +43,7 @@ export function getMathEquationNumbers(latex: string): string[] {
   if (numbers.length > 0) return numbers;
 
   const trailingPattern = new RegExp(
-    `\\\\(?:qquad|quad|hfill)\\s*(?:\\\\text\\s*\\{)?\\s*[（(]\\s*(${EQUATION_NUMBER})\\s*[)）]\\s*\\}?(?=\\s*(?:\\\\\\\\(?:\\[[^\\]]*\\])?|\\\\end\\s*\\{[^}]+\\}|$))`,
+    `\\\\(?:qquad|quad|hfill|hspace\\s*\\{[^}]+\\})\\s*(?:\\\\(?:text|mathrm|textbf)\\s*\\{\\s*)?[（(]\\s*(${EQUATION_NUMBER})\\s*[)）]\\s*\\}?(?=\\s*(?:\\\\\\\\(?:\\[[^\\]]*\\])?|\\\\end\\s*\\{[^}]+\\}|$))`,
     "g",
   );
   for (const match of latex.matchAll(trailingPattern)) {

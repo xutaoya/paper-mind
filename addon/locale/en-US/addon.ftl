@@ -804,3 +804,50 @@ paperchat-chat-bookmark-folder-move-invalid = Cannot move into this folder
 paperchat-chat-bookmark-toggle-folder = Expand or collapse folder
 
 paperchat-chat-bookmark-delete-folder-confirm = Delete this folder? Bookmarks inside will move to the parent folder.
+
+
+paperchat-chat-antigravity-mode = Antigravity Mode
+
+paperchat-chat-antigravity-toggle-title = Toggle Antigravity external agent mode
+
+paperchat-chat-antigravity-active-hint = Antigravity Mode active
+
+paperchat-chat-antigravity-setup-title = Set up Antigravity Mode
+
+paperchat-chat-antigravity-setup-desc-not-installed = Official Antigravity CLI (agy) was not found. Install it with one click using the official installer, or copy the command to run in Terminal.
+
+paperchat-chat-antigravity-setup-desc-need-login = Antigravity CLI ({ $version }) detected. Sign in with your Google account to enable Antigravity Mode.
+
+paperchat-chat-antigravity-setup-desc-error = Antigravity environment check failed: { $error }
+
+paperchat-chat-antigravity-install-btn = Download & Install Antigravity CLI
+
+paperchat-chat-antigravity-installing-btn = Installing…
+
+paperchat-chat-antigravity-install-confirm = This will run Google's official installer for Antigravity CLI ({ $command }). Continue?
+
+paperchat-chat-antigravity-login-btn = Sign in with Google
+
+paperchat-chat-antigravity-logging-in-btn = Waiting for sign-in…
+
+paperchat-chat-antigravity-copy-cmd-btn = Copy install command
+
+paperchat-chat-antigravity-copied-cmd = Official install command copied
+
+paperchat-chat-antigravity-recheck-btn = Re-check
+
+paperchat-chat-antigravity-open-settings-btn = Open settings
+
+paperchat-chat-antigravity-cancel-btn = Cancel
+
+paperchat-chat-antigravity-refresh-models = Refresh Antigravity models
+
+paperchat-chat-antigravity-default-model = Default model
+
+paperchat-chat-antigravity-permission-title = Antigravity Permission Request
+
+paperchat-chat-antigravity-permission-allow = Allow
+
+paperchat-chat-antigravity-permission-deny = Deny
+
+paperchat-chat-antigravity-not-ready = Antigravity is not ready yet. Please install and sign in first.

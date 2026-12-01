@@ -268,3 +268,86 @@ pref-embedding-status-openai = 使用 OpenAI Embedding
 pref-embedding-unavailable-ollama = Ollama 已运行但未安装 Embedding 模型，请运行: ollama pull nomic-embed-text
 
 pref-embedding-unavailable-none = 无可用 Embedding 服务，请在设置中配置 Gemini 或 OpenAI API Key
+
+
+pref-nav-antigravity = Antigravity
+
+pref-antigravity-desc = 通过官方 Antigravity CLI（ACP 协议）在独立沙箱中运行外部 Agent，并经由本地 127.0.0.1 MCP 工具访问当前文献库。
+
+pref-antigravity-status-label = 环境状态
+
+pref-antigravity-status-checking = 正在检测…
+
+pref-antigravity-status-ready = 已就绪（agy { $version }）
+
+pref-antigravity-status-not-installed = 未安装 Antigravity CLI
+
+pref-antigravity-status-need-login = 已安装（agy { $version }），待登录
+
+pref-antigravity-status-error = 检测失败：{ $error }
+
+pref-antigravity-status-badge-ready = 已就绪
+
+pref-antigravity-status-badge-need-login = 待登录
+
+pref-antigravity-status-badge-not-installed = 未安装
+
+pref-antigravity-status-badge-error = 检测失败
+
+pref-antigravity-status-detail-ready = 官方 agy { $version } 已就绪，可直接在聊天输入框上方开启 Antigravity 模式。
+
+pref-antigravity-status-detail-need-login = 已检测到 agy { $version }，完成 Google 账号登录后即可开始对话。
+
+pref-antigravity-status-detail-not-installed = 未在本地检测到 agy CLI，可点击一键安装或复制下方官方命令在终端执行。
+
+pref-antigravity-status-detail-checking = 正在检测本地 Antigravity CLI 与可用模型列表…
+
+pref-antigravity-meta-path = CLI 路径
+
+pref-antigravity-meta-models = 可用模型
+
+pref-antigravity-meta-models-count = { $count } 个
+
+pref-antigravity-meta-protocol = 通信协议
+
+pref-antigravity-install = 一键安装
+
+pref-antigravity-login = 登录 Google 账号
+
+pref-antigravity-update = 检查更新
+
+pref-antigravity-recheck = 重新检测
+
+pref-antigravity-copy-cmd = 复制官方命令
+
+pref-antigravity-copy-short = 复制
+
+pref-antigravity-copied-short = 已复制
+
+pref-antigravity-clear-logs = 清空
+
+pref-antigravity-clear-path = 自动探测
+
+pref-antigravity-section-runtime = 运行与模型
+
+pref-antigravity-recommended = 推荐
+
+pref-antigravity-binary-path = agy 可执行文件路径（可选）
+
+pref-antigravity-binary-path-desc = 留空则自动探测 ~/.local/bin/agy 与 Homebrew 路径。
+
+pref-antigravity-default-model = 默认模型
+
+pref-antigravity-default-model-desc = 进入 Antigravity 模式时默认使用的模型，也可在聊天输入框左下角随时切换。
+
+pref-antigravity-sandbox = 启用终端沙箱（--sandbox）
+
+pref-antigravity-sandbox-desc = 限制 Antigravity 会话的终端与文件系统越权访问，并始终使用隔离工作区目录。
+
+pref-antigravity-enable-mcp = 启用本地 Zotero MCP 工具
+
+pref-antigravity-enable-mcp-desc = 仅在 127.0.0.1 启动带随机令牌的本地 MCP 服务，让 Antigravity 读取当前论文、检索文献库与创建笔记。
+
+pref-antigravity-logs = 安装与操作日志
+
+pref-antigravity-footnote = 仅调用本机官方 Antigravity CLI（ACP 协议），插件绝不读取、存储或代理你的 OAuth 凭证。

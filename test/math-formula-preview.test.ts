@@ -517,6 +517,15 @@ describe("equation reference hover preview", function () {
         "方式",
         "模式",
         "格式",
+        "分布式 ",
+        "嵌入式 ",
+        "交互式 ",
+        "启发式 ",
+        "生成式 ",
+        "显式 ",
+        "隐式 ",
+        "多项式 ",
+        "行列式 ",
       ]) {
         assert.isFalse(isEquationReferenceContext(prefix), prefix);
       }
@@ -540,6 +549,37 @@ describe("equation reference hover preview", function () {
         "可得式 ",
         "而式 ",
         "则式 ",
+        "总损失为原文式",
+        "总损失为原文式 ",
+        "论文式",
+        "本文式",
+        "正文式",
+        "前文式",
+        "后文式",
+        "上文式",
+        "下文式",
+        "文中式",
+        "其中式",
+        "原文中式",
+        "附录式",
+        "补充材料式",
+        "原式",
+        "化简后式",
+        "左式",
+        "右式",
+        "第 3 节式",
+        "总损失式 ",
+        "更新式 ",
+        "用直接比较 f 与源图的 l1 替换了式",
+        "替换了式 ",
+        "去掉式 ",
+        "保留式 ",
+        "修改了式 ",
+        "使用了式 ",
+        "结合了式 ",
+        "类似式 ",
+        "展开式 ",
+        "对比式 ",
       ]) {
         assert.isTrue(isEquationReferenceContext(prefix), prefix);
       }
@@ -557,6 +597,13 @@ describe("equation reference hover preview", function () {
         getMathEquationNumber(String.raw`a=b\quad\text{(12)}`),
         "12",
       );
+      assert.deepEqual(
+        getMathEquationNumbers(String.raw`\mathcal{L}=x\tag{\text{6}}`),
+        ["6"],
+      );
+      assert.deepEqual(getMathEquationNumbers(String.raw`a=b\hspace{2em}(6)`), [
+        "6",
+      ]);
     });
 
     it("extracts multiple equation numbers including full-width parens and aligned lines", function () {
@@ -628,6 +675,54 @@ describe("equation reference hover preview", function () {
       const refs = root.querySelectorAll("[data-equation-reference]");
       assert.equal(refs.length, 1);
       assert.equal(refs[0].getAttribute("data-equation-reference"), "1b");
+    });
+
+    it("binds 原文式（6） reference to numbered formula and previews on focus", function () {
+      const root = doc.body.appendChild(new PreviewElement(doc, "div"));
+      root.setAttribute("data-theme", "light");
+      const formula = root.appendChild(new PreviewElement(doc, "div"));
+      formula.setAttribute("data-equation-number", "6");
+      formula.appendChild(new PreviewElement(doc, "math"));
+
+      const paragraph = root.appendChild(new PreviewElement(doc, "p"));
+      paragraph.textContent =
+        "第二阶段：冻结 Ai, Av，训练 U-Fuser。总损失为原文式（6）。";
+
+      bindMathEquationReferences(root as unknown as HTMLElement);
+
+      const refs = root.querySelectorAll("[data-equation-reference]");
+      assert.equal(refs.length, 1);
+      assert.equal(refs[0].textContent, "（6）");
+      assert.equal(refs[0].getAttribute("data-equation-reference"), "6");
+
+      doc.emit("focusin", refs[0]);
+      assert.isDefined(doc.preview);
+      assert.equal(doc.preview!.children[0].tagName, "math");
+      assert.equal(refs[0].getAttribute("aria-describedby"), doc.preview!.id);
+    });
+
+    it("binds 替换了式（6） reference to numbered formula and previews on focus", function () {
+      const root = doc.body.appendChild(new PreviewElement(doc, "div"));
+      root.setAttribute("data-theme", "light");
+      const formula = root.appendChild(new PreviewElement(doc, "div"));
+      formula.setAttribute("data-equation-number", "6");
+      formula.appendChild(new PreviewElement(doc, "math"));
+
+      const paragraph = root.appendChild(new PreviewElement(doc, "p"));
+      paragraph.textContent =
+        "正文进一步说明，用直接比较 f 与源图的 l1 替换了式（6）的前两项。";
+
+      bindMathEquationReferences(root as unknown as HTMLElement);
+
+      const refs = root.querySelectorAll("[data-equation-reference]");
+      assert.equal(refs.length, 1);
+      assert.equal(refs[0].textContent, "（6）");
+      assert.equal(refs[0].getAttribute("data-equation-reference"), "6");
+
+      doc.emit("focusin", refs[0]);
+      assert.isDefined(doc.preview);
+      assert.equal(doc.preview!.children[0].tagName, "math");
+      assert.equal(refs[0].getAttribute("aria-describedby"), doc.preview!.id);
     });
 
     it("does not infer labels from function arguments or ordinary numbers", function () {

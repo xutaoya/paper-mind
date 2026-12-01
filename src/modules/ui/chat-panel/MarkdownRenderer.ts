@@ -92,6 +92,49 @@ function evidenceRefPlugin(mdInstance: MarkdownIt) {
   );
 }
 
+function countUnescapedDoubleDollars(line: string): number {
+  let count = 0;
+  let inCode = false;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === "`") {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    if (line[i] === "$" && line[i + 1] === "$") {
+      let backslashes = 0;
+      for (let b = i - 1; b >= 0 && line[b] === "\\"; b--) {
+        backslashes++;
+      }
+      if (backslashes % 2 === 0) {
+        count++;
+        i++; // consume both $ characters
+      }
+    }
+  }
+  return count;
+}
+
+function hasUnclosedDisplayMathInPrecedingLines(
+  src: string,
+  bMarks: number[],
+  tShift: number[],
+  eMarks: number[],
+  startLine: number,
+): boolean {
+  let doubleDollarCount = 0;
+  for (let lineIdx = startLine - 1; lineIdx >= 0; lineIdx--) {
+    const lineStart = bMarks[lineIdx] + tShift[lineIdx];
+    const lineEnd = eMarks[lineIdx];
+    const line = src.slice(lineStart, lineEnd);
+    if (!line.trim()) {
+      break;
+    }
+    doubleDollarCount += countUnescapedDoubleDollars(line);
+  }
+  return doubleDollarCount % 2 === 1;
+}
+
 /**
  * Markdown-it plugin for math expressions ($...$ and $$...$$)
  */
@@ -166,6 +209,7 @@ function mathPlugin(mdInstance: MarkdownIt) {
     "blockquote",
     "math_block",
     (state, startLine, endLine, silent) => {
+      if (state.sCount[startLine] - state.blkIndent >= 4) return false;
       const startPos = state.bMarks[startLine] + state.tShift[startLine];
       const maxPos = state.eMarks[startLine];
 
@@ -173,6 +217,18 @@ function mathPlugin(mdInstance: MarkdownIt) {
       if (
         state.src.charCodeAt(startPos) !== 0x24 ||
         state.src.charCodeAt(startPos + 1) !== 0x24
+      ) {
+        return false;
+      }
+      if (
+        silent &&
+        hasUnclosedDisplayMathInPrecedingLines(
+          state.src,
+          state.bMarks,
+          state.tShift,
+          state.eMarks,
+          startLine,
+        )
       ) {
         return false;
       }
@@ -215,6 +271,7 @@ function mathPlugin(mdInstance: MarkdownIt) {
       state.line = closingLine + 1;
       return true;
     },
+    { alt: ["paragraph", "reference", "blockquote", "list"] },
   );
 }
 
@@ -2586,6 +2643,43 @@ function renderProseWithInlineMath(
   parent.appendChild(paragraph);
 }
 
+const DISPLAY_ONLY_MATH_PATTERN =
+  /\\tag\*?\s*\{|\\begin\{(?:equation|align|alignat|flalign|gather|multline|eqnarray)\*?\}/;
+
+function shouldPromoteInlineMathToDisplayBlock(
+  markup: string,
+  content: string,
+): boolean {
+  if (DISPLAY_ONLY_MATH_PATTERN.test(content)) {
+    return true;
+  }
+  return markup === "$$" && content.includes("\n");
+}
+
+function createDisplayMathContainer(
+  doc: Document,
+  tagName: "div" | "span",
+): HTMLElement {
+  const container = doc.createElementNS(HTML_NS, tagName) as HTMLElement;
+  container.setAttribute("class", "md-math-scroll");
+  if (tagName === "span") {
+    container.style.display = "block";
+  }
+  container.style.textAlign = "center";
+  container.style.margin = "12px 0";
+  container.style.overflowX = "auto";
+  container.style.overflowY = "hidden";
+  container.style.maxWidth = "100%";
+  // macOS overlay scrollbars must sit below, not over, the MathML glyphs.
+  container.style.padding = "4px 0 12px";
+  container.style.scrollbarWidth = "thin";
+  const thumb = isDarkMode()
+    ? "rgba(203, 213, 225, 0.3)"
+    : "rgba(100, 116, 139, 0.3)";
+  container.style.scrollbarColor = `var(--math-scroll-thumb, ${thumb}) transparent`;
+  return container;
+}
+
 /**
  * Fallback: show raw LaTeX in styled code element
  */
@@ -3676,20 +3770,7 @@ export function buildDOMFromTokens(
         break;
 
       case "math_block": {
-        const mathDiv = doc.createElementNS(HTML_NS, "div") as HTMLElement;
-        mathDiv.setAttribute("class", "md-math-scroll");
-        mathDiv.style.textAlign = "center";
-        mathDiv.style.margin = "12px 0";
-        mathDiv.style.overflowX = "auto";
-        mathDiv.style.overflowY = "hidden";
-        mathDiv.style.maxWidth = "100%";
-        // macOS overlay scrollbars must sit below, not over, the MathML glyphs.
-        mathDiv.style.padding = "4px 0 12px";
-        mathDiv.style.scrollbarWidth = "thin";
-        const thumb = isDarkMode()
-          ? "rgba(203, 213, 225, 0.3)"
-          : "rgba(100, 116, 139, 0.3)";
-        mathDiv.style.scrollbarColor = `var(--math-scroll-thumb, ${thumb}) transparent`;
+        const mathDiv = createDisplayMathContainer(doc, "div");
         renderMathToElement(doc, mathDiv, token.content, true);
         parent.appendChild(mathDiv);
         break;
@@ -3828,8 +3909,20 @@ export function renderInlineTokens(
         break;
 
       case "math_inline": {
+        const isInTableCell = ["td", "th"].includes(
+          parent.tagName.toLowerCase(),
+        );
+        if (
+          !isInTableCell &&
+          shouldPromoteInlineMathToDisplayBlock(token.markup, token.content)
+        ) {
+          const mathBlock = createDisplayMathContainer(doc, "span");
+          renderMathToElement(doc, mathBlock, token.content, true);
+          current.appendChild(mathBlock);
+          break;
+        }
         const mathSpan = doc.createElementNS(HTML_NS, "span") as HTMLElement;
-        if (["td", "th"].includes(parent.tagName.toLowerCase())) {
+        if (isInTableCell) {
           // Keep cell wrapping rules from shrinking MathML's intrinsic width.
           Object.assign(mathSpan.style, {
             display: "inline-block",
@@ -3838,10 +3931,10 @@ export function renderInlineTokens(
             wordBreak: "normal",
           });
         }
-        // Always use displayMode: false for inline math to avoid
-        // <math display="block"> which breaks paragraph flow in Firefox.
-        // Block-level display math is handled by math_block tokens.
-        renderMathToElement(doc, mathSpan, token.content, false);
+        // Keep ordinary inline math in displayMode: false to avoid
+        // <math display="block"> breaking paragraph flow in Firefox.
+        const forceDisplayMode = DISPLAY_ONLY_MATH_PATTERN.test(token.content);
+        renderMathToElement(doc, mathSpan, token.content, forceDisplayMode);
         current.appendChild(mathSpan);
         break;
       }
