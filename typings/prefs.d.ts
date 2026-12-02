@@ -38,6 +38,7 @@ declare namespace _ZoteroTypes {
       "readingStatsStyleImportFingerprint": string;
       "chatEngineMode": string;
       "antigravityBinaryPath": string;
+      "antigravityCachedEnv": string;
       "antigravityModel": string;
       "antigravitySandbox": boolean;
       "antigravityEnableZoteroMcp": boolean;

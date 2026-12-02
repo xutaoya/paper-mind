@@ -1,4 +1,4 @@
-import { getPref, setPref } from "../../utils/prefs";
+import { clearPref, getPref, setPref } from "../../utils/prefs";
 import { getString } from "../../utils/locale";
 import type { ImageAttachment } from "../../types/chat";
 import type {
@@ -11,7 +11,12 @@ import type {
   AntigravityTurnCallbacks,
   ChatEngineMode,
 } from "./AntigravityTypes";
-import { detectAntigravityEnvironment } from "./AntigravityBinaryService";
+import {
+  detectAntigravityEnvironment,
+  fastVerifyAntigravityEnvironment,
+  getAntigravityCustomBinaryPath,
+  isAuthRequiredError,
+} from "./AntigravityBinaryService";
 import {
   getOfficialInstallCommand,
   installOfficialAntigravityCli,
@@ -46,6 +51,84 @@ export interface AntigravityRunTurnRequest {
 
 type SnapshotListener = (snapshot: AntigravityEnvironmentSnapshot) => void;
 type ModeListener = (mode: ChatEngineMode) => void;
+
+function readCachedEnvironment(): AntigravityEnvironmentSnapshot | null {
+  try {
+    const raw = getPref("antigravityCachedEnv");
+    if (typeof raw !== "string" || !raw) return null;
+    const cached = JSON.parse(
+      raw,
+    ) as Partial<AntigravityEnvironmentSnapshot> | null;
+    if (
+      !cached ||
+      typeof cached.binaryPath !== "string" ||
+      !cached.binaryPath.trim() ||
+      (typeof cached.version !== "string" && cached.version !== null) ||
+      !Array.isArray(cached.models) ||
+      cached.models.length === 0 ||
+      !cached.models.every(
+        (model) =>
+          model &&
+          typeof model.modelId === "string" &&
+          model.modelId.trim() &&
+          typeof model.name === "string" &&
+          model.name.trim(),
+      ) ||
+      typeof cached.activeModelId !== "string" ||
+      (typeof cached.tierName !== "string" && cached.tierName !== null) ||
+      typeof cached.checkedAt !== "number" ||
+      !Number.isSafeInteger(cached.checkedAt) ||
+      cached.checkedAt <= 0 ||
+      cached.checkedAt > Date.now()
+    ) {
+      return null;
+    }
+    const { binaryPath, version, models, activeModelId, tierName, checkedAt } =
+      cached;
+    return {
+      status: "ready",
+      binaryPath,
+      version,
+      models,
+      activeModelId,
+      tierName,
+      checkedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function persistEnvironment(snapshot: AntigravityEnvironmentSnapshot): void {
+  const {
+    status,
+    binaryPath,
+    version,
+    models,
+    activeModelId,
+    tierName,
+    checkedAt,
+  } = snapshot;
+  try {
+    if (status === "ready" && binaryPath && models.length > 0) {
+      setPref(
+        "antigravityCachedEnv",
+        JSON.stringify({
+          binaryPath,
+          version,
+          models,
+          activeModelId,
+          tierName,
+          checkedAt,
+        }),
+      );
+    } else if (status === "not_installed" || status === "need_login") {
+      clearPref("antigravityCachedEnv");
+    }
+  } catch {
+    // The in-memory environment is still usable if preferences are unavailable.
+  }
+}
 
 const PAPERMIND_SYSTEM_PROMPT_APPEND = [
   "You are running inside PaperMind for Zotero in Antigravity Mode.",
@@ -117,15 +200,16 @@ function promptNativePermissionDialog(
 }
 
 class AntigravityService {
-  private snapshot: AntigravityEnvironmentSnapshot = {
-    status: "checking",
-    binaryPath: null,
-    version: null,
-    models: [],
-    activeModelId: "",
-    tierName: null,
-    checkedAt: 0,
-  };
+  private snapshot: AntigravityEnvironmentSnapshot =
+    readCachedEnvironment() ?? {
+      status: "checking",
+      binaryPath: null,
+      version: null,
+      models: [],
+      activeModelId: "",
+      tierName: null,
+      checkedAt: 0,
+    };
   private snapshotListeners = new Set<SnapshotListener>();
   private modeListeners = new Set<ModeListener>();
   private acpClient: AntigravityAcpClient | null = null;
@@ -142,6 +226,10 @@ class AntigravityService {
   >();
   private activeInstallAbort: AbortController | null = null;
   private refreshPromise: Promise<AntigravityEnvironmentSnapshot> | null = null;
+  private refreshCustomBinaryPath = "";
+  private fastVerifyPromise: Promise<AntigravityEnvironmentSnapshot> | null =
+    null;
+  private sessionVerified = false;
 
   getEngineMode(): ChatEngineMode {
     try {
@@ -216,36 +304,100 @@ class AntigravityService {
     return getOfficialInstallCommand();
   }
 
-  async refreshEnvironment(): Promise<AntigravityEnvironmentSnapshot> {
-    if (this.refreshPromise) {
+  async refreshEnvironment(
+    options: { force?: boolean; silent?: boolean } = {},
+  ): Promise<AntigravityEnvironmentSnapshot> {
+    const customBinaryPath = getAntigravityCustomBinaryPath();
+    if (
+      this.refreshPromise &&
+      this.refreshCustomBinaryPath === customBinaryPath
+    ) {
       return this.refreshPromise;
     }
-    this.updateSnapshot({
-      ...this.snapshot,
-      status: "checking",
-    });
-    const run = detectAntigravityEnvironment()
-      .then((next) => {
-        this.updateSnapshot(next);
-        return next;
-      })
-      .finally(() => {
-        if (this.refreshPromise === run) {
-          this.refreshPromise = null;
+    this.fastVerifyPromise = null;
+    const cachedBinaryPath =
+      options.force && !options.silent
+        ? undefined
+        : (this.snapshot.binaryPath ?? undefined);
+    const run: Promise<AntigravityEnvironmentSnapshot> =
+      detectAntigravityEnvironment({
+        customBinaryPath,
+        cachedBinaryPath,
+        onPartialSnapshot: options.silent
+          ? undefined
+          : ({ binaryPath, version }) => {
+              if (this.refreshPromise === run) {
+                this.updateSnapshot({
+                  ...this.snapshot,
+                  binaryPath,
+                  version,
+                  tierName:
+                    binaryPath === this.snapshot.binaryPath
+                      ? this.snapshot.tierName
+                      : null,
+                });
+              }
+            },
+      }).then((next) => {
+        if (this.refreshPromise !== run) {
+          return this.refreshPromise ?? this.snapshot;
         }
+        this.refreshPromise = null;
+        if (
+          next.status === "ready" &&
+          this.snapshot.binaryPath === next.binaryPath
+        ) {
+          next = { ...next, tierName: next.tierName ?? this.snapshot.tierName };
+        }
+        this.applyVerifiedSnapshot(next);
+        return next;
       });
     this.refreshPromise = run;
+    this.refreshCustomBinaryPath = customBinaryPath;
+    if (!options.silent) {
+      this.updateSnapshot({ ...this.snapshot, status: "checking" });
+    }
     return run;
   }
 
   async ensureEnvironmentChecked(): Promise<AntigravityEnvironmentSnapshot> {
-    if (this.refreshPromise) {
-      return this.refreshPromise;
+    const cached = this.snapshot;
+    if (this.sessionVerified && cached.status !== "checking") {
+      return cached;
     }
-    if (this.snapshot.checkedAt > 0 && this.snapshot.status !== "checking") {
-      return this.snapshot;
+    if (this.refreshPromise) return this.refreshPromise;
+    if (this.fastVerifyPromise) return this.fastVerifyPromise;
+    if (
+      cached.status !== "ready" ||
+      !cached.binaryPath ||
+      cached.models.length === 0
+    ) {
+      return this.refreshEnvironment({ force: true });
     }
-    return this.refreshEnvironment();
+
+    const run = fastVerifyAntigravityEnvironment(cached).then(
+      ({ snapshot, needsBackgroundRefresh }) => {
+        if (this.fastVerifyPromise !== run) {
+          return this.refreshPromise ?? this.snapshot;
+        }
+        this.fastVerifyPromise = null;
+        if (snapshot.status === "checking") {
+          return this.refreshEnvironment({ force: true });
+        }
+        // Keep the persisted model list tied to the version that was fully probed.
+        const shouldPersist =
+          snapshot.status === "not_installed" ||
+          (!needsBackgroundRefresh &&
+            snapshot.activeModelId !== cached.activeModelId);
+        this.applyVerifiedSnapshot(snapshot, shouldPersist);
+        if (needsBackgroundRefresh) {
+          void this.refreshEnvironment({ force: true, silent: true });
+        }
+        return snapshot;
+      },
+    );
+    this.fastVerifyPromise = run;
+    return run;
   }
 
   cancelActiveSetupOperation(): void {
@@ -266,7 +418,7 @@ class AntigravityService {
         onLog,
         abortSignal: controller.signal,
       });
-      this.updateSnapshot(result.snapshot);
+      this.replaceVerifiedSnapshot(result.snapshot);
       return result;
     } finally {
       if (this.activeInstallAbort === controller) {
@@ -308,7 +460,7 @@ class AntigravityService {
         },
         abortSignal: controller.signal,
       });
-      this.updateSnapshot(result.snapshot);
+      this.replaceVerifiedSnapshot(result.snapshot);
       return result;
     } finally {
       if (this.activeInstallAbort === controller) {
@@ -339,7 +491,7 @@ class AntigravityService {
         onLog,
         abortSignal: controller.signal,
       });
-      this.updateSnapshot(result.snapshot);
+      this.replaceVerifiedSnapshot(result.snapshot);
       return result;
     } finally {
       if (this.activeInstallAbort === controller) {
@@ -371,17 +523,17 @@ class AntigravityService {
     };
 
     throwIfAborted();
-    const env = await this.ensureEnvironmentChecked();
+    let env = await this.ensureEnvironmentChecked();
     throwIfAborted();
     if (env.status !== "ready" || !env.binaryPath) {
-      const refreshed = await this.refreshEnvironment();
+      env = await this.refreshEnvironment({ force: true });
       throwIfAborted();
-      if (refreshed.status !== "ready" || !refreshed.binaryPath) {
+      if (env.status !== "ready" || !env.binaryPath) {
         throw new Error(getString("chat-antigravity-not-ready"));
       }
     }
 
-    const binaryPath = this.snapshot.binaryPath!;
+    const binaryPath = env.binaryPath;
     const sandbox = getPref("antigravitySandbox") !== false;
     const mcpEnabled = getPref("antigravityEnableZoteroMcp") !== false;
 
@@ -419,23 +571,69 @@ class AntigravityService {
       mcpEnabled,
     });
 
-    const client = await this.ensureAcpClient(binaryPath, sandbox);
+    const handleAuthError = (error: unknown): never => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (
+        this.snapshot.binaryPath === binaryPath &&
+        isAuthRequiredError(message)
+      ) {
+        this.sessionBindings.clear();
+        if (this.acpClient && this.acpClientBinaryPath === binaryPath) {
+          const client = this.acpClient;
+          this.acpClient = null;
+          void client.dispose().catch(() => undefined);
+        }
+        this.replaceVerifiedSnapshot({
+          ...this.snapshot,
+          status: "need_login",
+          models: [],
+          tierName: null,
+          errorMessage: undefined,
+          checkedAt: Date.now(),
+        });
+      }
+      throw error;
+    };
+    const client = await this.ensureAcpClient(binaryPath, sandbox).catch(
+      handleAuthError,
+    );
     let binding = this.sessionBindings.get(request.sessionId);
     if (!binding) {
-      const sessionInfo = await client.createSession({
-        cwd: workspaceDir,
-        mcpServers,
-        systemPromptAppend: PAPERMIND_SYSTEM_PROMPT_APPEND,
-      });
-      if (sessionInfo.models.length > 0 || sessionInfo.tierName) {
-        this.updateSnapshot({
-          ...this.snapshot,
-          models:
-            sessionInfo.models.length > 0
-              ? sessionInfo.models
-              : this.snapshot.models,
-          tierName: sessionInfo.tierName ?? this.snapshot.tierName,
-        });
+      const sessionInfo = await client
+        .createSession({
+          cwd: workspaceDir,
+          mcpServers,
+          systemPromptAppend: PAPERMIND_SYSTEM_PROMPT_APPEND,
+        })
+        .catch(handleAuthError);
+      const current = this.snapshot;
+      if (current.status === "ready" && current.binaryPath === binaryPath) {
+        if (sessionInfo.models.length > 0) {
+          const preferredModelId = this.getSelectedModelId();
+          const models = sessionInfo.models;
+          this.replaceVerifiedSnapshot({
+            ...current,
+            models,
+            activeModelId: models.some(
+              (model) => model.modelId === preferredModelId,
+            )
+              ? preferredModelId
+              : sessionInfo.currentModelId || models[0].modelId,
+            tierName: sessionInfo.tierName ?? current.tierName,
+            checkedAt: Date.now(),
+          });
+        } else if (sessionInfo.tierName) {
+          const next = { ...current, tierName: sessionInfo.tierName };
+          // A tier-only response leaves model freshness and version unchanged on disk.
+          const cached = readCachedEnvironment();
+          persistEnvironment(
+            cached?.binaryPath === binaryPath &&
+              cached.checkedAt === current.checkedAt
+              ? { ...cached, tierName: next.tierName }
+              : next,
+          );
+          this.updateSnapshot(next);
+        }
       }
       binding = {
         acpSessionId: sessionInfo.sessionId,
@@ -496,7 +694,7 @@ class AntigravityService {
       }
     }
 
-    return client.prompt(
+    const prompt = client.prompt(
       binding.acpSessionId,
       promptBlocks,
       {
@@ -526,9 +724,11 @@ class AntigravityService {
       },
       request.abortSignal,
     );
+    return prompt.catch(handleAuthError);
   }
 
   async destroy(): Promise<void> {
+    this.invalidateEnvironmentChecks();
     this.cancelActiveSetupOperation();
     this.sessionBindings.clear();
     this.sessionUsage.clear();
@@ -573,6 +773,25 @@ class AntigravityService {
     this.acpClientBinaryPath = binaryPath;
     this.acpClientSandbox = sandbox;
     return client;
+  }
+
+  private invalidateEnvironmentChecks(): void {
+    this.refreshPromise = null;
+    this.fastVerifyPromise = null;
+  }
+
+  private replaceVerifiedSnapshot(next: AntigravityEnvironmentSnapshot): void {
+    this.invalidateEnvironmentChecks();
+    this.applyVerifiedSnapshot(next);
+  }
+
+  private applyVerifiedSnapshot(
+    next: AntigravityEnvironmentSnapshot,
+    persist = true,
+  ): void {
+    this.sessionVerified = true;
+    if (persist) persistEnvironment(next);
+    this.updateSnapshot(next);
   }
 
   private updateSnapshot(next: AntigravityEnvironmentSnapshot): void {

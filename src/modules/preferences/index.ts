@@ -27,6 +27,19 @@ export async function registerPrefsScripts(_window: Window): Promise<void> {
   );
 
   try {
+    await registerAntigravityPrefsScripts(_window);
+  } catch (error) {
+    ztoolkit.log(
+      "[Preferences] Failed to initialize Antigravity prefs:",
+      error,
+    );
+  }
+  try {
+    registerExaPrefsScripts(_window);
+  } catch (error) {
+    ztoolkit.log("[Preferences] Failed to initialize Exa prefs:", error);
+  }
+  try {
     await initializePrefsUI();
   } catch (error) {
     ztoolkit.log("[Preferences] Failed to initialize prefs UI:", error);
@@ -40,19 +53,6 @@ export async function registerPrefsScripts(_window: Window): Promise<void> {
     await registerMineruPrefsScripts(_window);
   } catch (error) {
     ztoolkit.log("[Preferences] Failed to initialize MinerU prefs:", error);
-  }
-  try {
-    registerExaPrefsScripts(_window);
-  } catch (error) {
-    ztoolkit.log("[Preferences] Failed to initialize Exa prefs:", error);
-  }
-  try {
-    await registerAntigravityPrefsScripts(_window);
-  } catch (error) {
-    ztoolkit.log(
-      "[Preferences] Failed to initialize Antigravity prefs:",
-      error,
-    );
   }
 }
 

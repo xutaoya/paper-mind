@@ -484,14 +484,15 @@ export function bindAntigravityComposerUI(
       service.setEngineMode("antigravity");
       hideAntigravitySetupCard(container);
       onModeOrModelsChanged();
+      void service.ensureEnvironmentChecked();
       return;
     }
 
-    // Show immediate checking feedback while probing agy & fetching models
-    renderState({ ...existing, status: "checking" });
     showAntigravitySetupCard(container);
 
-    const snapshot = await service.refreshEnvironment();
+    const snapshot = await (existing.status === "checking"
+      ? service.ensureEnvironmentChecked()
+      : service.refreshEnvironment({ force: true }));
     if (snapshot.status === "ready") {
       service.setEngineMode("antigravity");
       hideAntigravitySetupCard(container);
@@ -583,7 +584,7 @@ export function bindAntigravityComposerUI(
 
   const onRecheckClick = async (): Promise<void> => {
     if (busy) return;
-    const next = await service.refreshEnvironment();
+    const next = await service.refreshEnvironment({ force: true });
     renderState(next);
     if (next.status === "ready") {
       service.setEngineMode("antigravity");
@@ -630,6 +631,13 @@ export function bindAntigravityComposerUI(
 
   const unsubSnapshot = service.subscribeSnapshot((snap) => {
     renderState(snap);
+    if (
+      service.isAntigravityModeEnabled() &&
+      snap.status !== "ready" &&
+      snap.status !== "checking"
+    ) {
+      showAntigravitySetupCard(container);
+    }
     onModeOrModelsChanged();
   });
   const unsubMode = service.subscribeMode(() => {
@@ -793,7 +801,7 @@ export function populateAntigravityModelDropdown(
   });
   refreshBtn.textContent = getString("chat-antigravity-refresh-models");
   refreshBtn.addEventListener("click", async () => {
-    await service.refreshEnvironment();
+    await service.refreshEnvironment({ force: true });
     populateAntigravityModelDropdown(container, dropdown, onSelected);
   });
 

@@ -13,13 +13,18 @@ import {
   runProcessCapture,
 } from "./AntigravitySubprocess";
 
+const MODELS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const VERSION_PATTERN = /v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/;
+
 export interface BinaryProbeDependencies {
   platform?: AntigravityPlatform;
   homeDir?: string;
   localAppData?: string;
   customBinaryPath?: string;
+  cachedBinaryPath?: string;
   fileExists?: (path: string) => Promise<boolean>;
   spawner?: ProcessSpawner;
+  onPartialSnapshot?: (partial: AntigravityEnvironmentSnapshot) => void;
 }
 
 export function getDefaultCandidatePaths(
@@ -52,7 +57,7 @@ export function getDefaultCandidatePaths(
 export function parseVersionOutput(output: string): string | null {
   const trimmed = output.trim();
   if (!trimmed) return null;
-  const match = trimmed.match(/v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/);
+  const match = trimmed.match(VERSION_PATTERN);
   return match ? match[1] : trimmed.split(/\r?\n/)[0].trim() || null;
 }
 
@@ -118,35 +123,61 @@ async function defaultFileExists(path: string): Promise<boolean> {
   return false;
 }
 
+export function getAntigravityCustomBinaryPath(): string {
+  try {
+    return String(getPref("antigravityBinaryPath") || "").trim();
+  } catch {
+    return "";
+  }
+}
+
 export async function findAntigravityBinary(
   deps: BinaryProbeDependencies = {},
+  useShellLookup = true,
 ): Promise<string | null> {
+  const fileExists = deps.fileExists ?? defaultFileExists;
+  const customPath = (
+    deps.customBinaryPath ?? getAntigravityCustomBinaryPath()
+  ).trim();
+  const checkedPaths = new Set<string>();
+  const exists = (path: string): Promise<boolean> => {
+    if (!path || checkedPaths.has(path)) return Promise.resolve(false);
+    checkedPaths.add(path);
+    return fileExists(path);
+  };
+  for (const path of [customPath, deps.cachedBinaryPath || ""]) {
+    if (await exists(path)) return path;
+  }
+
   const platform = deps.platform ?? detectHostPlatform();
   const homeDir = deps.homeDir ?? getUserHomeDirectory();
   const localAppData = deps.localAppData ?? getEnvVar("LOCALAPPDATA");
-  const fileExists = deps.fileExists ?? defaultFileExists;
-  const spawner = deps.spawner ?? defaultProcessSpawner;
-  const customPath = (
-    deps.customBinaryPath ??
-    (typeof Zotero !== "undefined"
-      ? String(getPref("antigravityBinaryPath") || "")
-      : "")
-  ).trim();
-
-  if (customPath && (await fileExists(customPath))) {
-    return customPath;
-  }
-
   for (const candidate of getDefaultCandidatePaths(
     platform,
     homeDir,
     localAppData,
   )) {
-    if (await fileExists(candidate)) {
+    if (await exists(candidate)) {
       return candidate;
     }
   }
 
+  if (!useShellLookup) {
+    // Check the inherited PATH without launching a login shell on the fast path.
+    const windows = platform === "windows";
+    for (const entry of getEnvVar("PATH").split(windows ? ";" : ":")) {
+      const dir = entry
+        .trim()
+        .replace(/^"|"$/g, "")
+        .replace(/[\\/]$/, "");
+      if (!dir) continue;
+      const candidate = windows ? `${dir}\\agy.exe` : `${dir}/agy`;
+      if (await exists(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  const spawner = deps.spawner ?? defaultProcessSpawner;
   try {
     const result =
       platform === "windows"
@@ -177,128 +208,242 @@ export async function findAntigravityBinary(
   return null;
 }
 
+function getPreferredModelId(): string {
+  try {
+    return String(getPref("antigravityModel") || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function resolveActiveModelId(
+  models: AntigravityModelInfo[],
+  preferred: string,
+  fallback = preferred,
+): string {
+  return (
+    [preferred, fallback].find((id) =>
+      models.some((model) => model.modelId === id),
+    ) ??
+    models[0]?.modelId ??
+    fallback
+  );
+}
+
+function emptySnapshot(
+  checkedAt: number,
+  activeModelId: string,
+): AntigravityEnvironmentSnapshot {
+  return {
+    status: "not_installed",
+    binaryPath: null,
+    version: null,
+    models: [],
+    activeModelId,
+    tierName: null,
+    checkedAt,
+  };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function probeVersion(
+  binaryPath: string,
+  timeoutMs: number,
+  spawner: ProcessSpawner,
+): Promise<{ version: string | null; exitCode: number; error?: string }> {
+  try {
+    const { stdout, stderr, exitCode } = await runProcessCapture(
+      {
+        command: binaryPath,
+        arguments: ["--version"],
+        timeoutMs,
+        skipProxyProbe: true,
+      },
+      spawner,
+    );
+    const output = `${stdout}\n${stderr}`;
+    const version =
+      exitCode === 0
+        ? parseVersionOutput(output)
+        : (output.match(VERSION_PATTERN)?.[1] ?? null);
+    return {
+      version,
+      exitCode,
+      error:
+        exitCode !== 0 && !version
+          ? stderr.trim() ||
+            stdout.trim() ||
+            `agy --version exited with code ${exitCode}`
+          : undefined,
+    };
+  } catch (error) {
+    return { version: null, exitCode: -1, error: errorMessage(error) };
+  }
+}
+
 export async function detectAntigravityEnvironment(
   deps: BinaryProbeDependencies = {},
 ): Promise<AntigravityEnvironmentSnapshot> {
   const spawner = deps.spawner ?? defaultProcessSpawner;
-  const activeModelId =
-    typeof Zotero !== "undefined"
-      ? String(getPref("antigravityModel") || "").trim()
-      : "";
-  const checkedAt = Date.now();
+  const base = emptySnapshot(Date.now(), getPreferredModelId());
 
   try {
-    const binaryPath = await findAntigravityBinary(deps);
-    if (!binaryPath) {
-      return {
-        status: "not_installed",
-        binaryPath: null,
-        version: null,
-        models: [],
-        activeModelId,
-        tierName: null,
-        checkedAt,
-      };
-    }
+    base.binaryPath = await findAntigravityBinary(deps);
+    if (!base.binaryPath) return base;
 
-    const versionRes = await runProcessCapture(
-      {
-        command: binaryPath,
-        arguments: ["--version"],
-        timeoutMs: 8000,
+    let modelsFinished = false;
+    const versionProbe = probeVersion(base.binaryPath, 8000, spawner).then(
+      (result) => {
+        base.version = result.version;
+        if (!modelsFinished && result.exitCode === 0 && result.version) {
+          try {
+            deps.onPartialSnapshot?.({ ...base, status: "checking" });
+          } catch {
+            // A listener failure should not interrupt detection.
+          }
+        }
+        return result;
       },
-      spawner,
     );
-    const version = parseVersionOutput(
-      `${versionRes.stdout}\n${versionRes.stderr}`,
-    );
-    if (versionRes.exitCode !== 0 && !version) {
-      return {
-        status: "error",
-        binaryPath,
-        version: null,
-        models: [],
-        activeModelId,
-        tierName: null,
-        errorMessage:
-          versionRes.stderr.trim() ||
-          `agy --version exited with code ${versionRes.exitCode}`,
-        checkedAt,
-      };
-    }
-
-    const modelsRes = await runProcessCapture(
+    const modelsProbe = runProcessCapture(
       {
-        command: binaryPath,
+        command: base.binaryPath,
         arguments: ["models"],
         timeoutMs: 45_000,
       },
       spawner,
+    ).then(
+      (result) => {
+        modelsFinished = true;
+        return { result };
+      },
+      (error: unknown) => {
+        modelsFinished = true;
+        return { error: errorMessage(error) };
+      },
     );
-    const combined = `${modelsRes.stdout}\n${modelsRes.stderr}`.trim();
-    const models = parseModelsOutput(modelsRes.stdout);
-
-    if (modelsRes.exitCode !== 0 && models.length === 0) {
-      if (isAuthRequiredError(combined)) {
-        return {
-          status: "need_login",
-          binaryPath,
-          version,
-          models: [],
-          activeModelId,
-          tierName: null,
-          checkedAt,
-        };
+    const [version, modelsProbeResult] = await Promise.all([
+      versionProbe,
+      modelsProbe,
+    ]);
+    if ("error" in modelsProbeResult) {
+      if (isAuthRequiredError(modelsProbeResult.error)) {
+        return { ...base, status: "need_login" };
       }
       return {
+        ...base,
         status: "error",
-        binaryPath,
-        version,
-        models: [],
-        activeModelId,
-        tierName: null,
-        errorMessage:
-          modelsRes.stderr.trim() ||
-          modelsRes.stdout.trim() ||
-          `agy models exited with code ${modelsRes.exitCode}`,
-        checkedAt,
+        errorMessage: version.error ?? modelsProbeResult.error,
       };
     }
 
-    if (models.length === 0 && isAuthRequiredError(combined)) {
+    const { stdout, stderr, exitCode } = modelsProbeResult.result;
+    if (isAuthRequiredError(`${stdout}\n${stderr}`)) {
+      return { ...base, status: "need_login" };
+    }
+    const models = parseModelsOutput(stdout);
+    if (
+      (exitCode !== 0 && models.length === 0) ||
+      (version.error !== undefined && (exitCode !== 0 || models.length === 0))
+    ) {
       return {
-        status: "need_login",
-        binaryPath,
-        version,
-        models: [],
-        activeModelId,
-        tierName: null,
-        checkedAt,
+        ...base,
+        status: "error",
+        errorMessage:
+          version.error ??
+          (stderr.trim() ||
+            stdout.trim() ||
+            `agy models exited with code ${exitCode}`),
       };
     }
 
     return {
+      ...base,
       status: "ready",
-      binaryPath,
-      version,
       models,
-      activeModelId:
-        activeModelId && models.some((m) => m.modelId === activeModelId)
-          ? activeModelId
-          : models[0]?.modelId || activeModelId,
-      tierName: null,
-      checkedAt,
+      activeModelId: resolveActiveModelId(models, base.activeModelId),
     };
   } catch (error) {
     return {
+      ...base,
       status: "error",
-      binaryPath: null,
-      version: null,
-      models: [],
-      activeModelId,
-      tierName: null,
-      errorMessage: error instanceof Error ? error.message : String(error),
-      checkedAt,
+      errorMessage: errorMessage(error),
+    };
+  }
+}
+
+export async function fastVerifyAntigravityEnvironment(
+  cached: AntigravityEnvironmentSnapshot,
+  deps: BinaryProbeDependencies & { maxAgeMs?: number } = {},
+): Promise<{
+  snapshot: AntigravityEnvironmentSnapshot;
+  needsBackgroundRefresh: boolean;
+}> {
+  const preferredModelId = getPreferredModelId();
+  const base = emptySnapshot(Date.now(), preferredModelId);
+  const customBinaryPath = (
+    deps.customBinaryPath ?? getAntigravityCustomBinaryPath()
+  ).trim();
+
+  try {
+    const binaryPath = await findAntigravityBinary(
+      {
+        ...deps,
+        customBinaryPath,
+        cachedBinaryPath: cached.binaryPath ?? undefined,
+      },
+      false,
+    );
+    base.binaryPath = binaryPath;
+    if (!binaryPath) {
+      return { snapshot: base, needsBackgroundRefresh: false };
+    }
+    if (
+      (customBinaryPath && customBinaryPath !== cached.binaryPath) ||
+      binaryPath !== cached.binaryPath ||
+      cached.models.length === 0
+    ) {
+      return {
+        snapshot: { ...cached, binaryPath, status: "checking" },
+        needsBackgroundRefresh: true,
+      };
+    }
+
+    const result = await probeVersion(
+      binaryPath,
+      4000,
+      deps.spawner ?? defaultProcessSpawner,
+    );
+    if (result.error !== undefined) {
+      return {
+        snapshot: { ...base, status: "error", errorMessage: result.error },
+        needsBackgroundRefresh: false,
+      };
+    }
+    const version = result.version ?? cached.version;
+    return {
+      snapshot: {
+        ...cached,
+        status: "ready",
+        binaryPath,
+        version,
+        activeModelId: resolveActiveModelId(
+          cached.models,
+          preferredModelId,
+          cached.activeModelId,
+        ),
+      },
+      needsBackgroundRefresh:
+        version !== cached.version ||
+        Date.now() - cached.checkedAt >= (deps.maxAgeMs ?? MODELS_CACHE_TTL_MS),
+    };
+  } catch (error) {
+    return {
+      snapshot: { ...base, status: "error", errorMessage: errorMessage(error) },
+      needsBackgroundRefresh: false,
     };
   }
 }

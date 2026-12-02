@@ -1,6 +1,7 @@
 import { assert } from "chai";
 import {
   detectAntigravityEnvironment,
+  fastVerifyAntigravityEnvironment,
   getDefaultCandidatePaths,
   isAuthRequiredError,
   parseModelsOutput,
@@ -16,10 +17,25 @@ import {
   runProcessCapture,
 } from "../src/modules/antigravity/AntigravitySubprocess.ts";
 import type {
+  AntigravityEnvironmentSnapshot,
   ProcessSpawner,
   SpawnProcessOptions,
   SpawnedProcess,
 } from "../src/modules/antigravity/AntigravityTypes.ts";
+
+const cachedPath = "/custom/ag/agy";
+
+function cachedEnvironment(): AntigravityEnvironmentSnapshot {
+  return {
+    status: "ready",
+    binaryPath: cachedPath,
+    version: "1.5.18",
+    models: [{ modelId: "gemini", name: "Gemini" }],
+    activeModelId: "gemini",
+    tierName: "Google AI Pro",
+    checkedAt: Date.now(),
+  };
+}
 
 function createFakeProcess(result: {
   stdout?: string;
@@ -154,6 +170,184 @@ describe("AntigravityBinaryService & Installer helpers", function () {
     assert.equal(ready.status, "ready");
     assert.equal(ready.models.length, 1);
     assert.equal(ready.activeModelId, "gemini-4-neon-high");
+  });
+
+  it("verifies a fresh cached snapshot with one existence check and only --version", async function () {
+    const cached = cachedEnvironment();
+    const paths: string[] = [];
+    const commands: string[][] = [];
+    const result = await fastVerifyAntigravityEnvironment(cached, {
+      fileExists: async (path) => {
+        paths.push(path);
+        return path === cachedPath;
+      },
+      spawner: async ({ arguments: args }) => {
+        commands.push(args);
+        return createFakeProcess({ stdout: "agy 1.5.18" });
+      },
+    });
+    assert.deepEqual(paths, [cachedPath]);
+    assert.deepEqual(commands, [["--version"]]);
+    assert.deepEqual(result, {
+      snapshot: cached,
+      needsBackgroundRefresh: false,
+    });
+  });
+
+  async function verifyCachedVersion(
+    cached: AntigravityEnvironmentSnapshot,
+    version: string,
+  ) {
+    return fastVerifyAntigravityEnvironment(cached, {
+      fileExists: async (path) => path === cachedPath,
+      spawner: async ({ arguments: args }) => {
+        assert.deepEqual(args, ["--version"]);
+        return createFakeProcess({ stdout: version });
+      },
+    });
+  }
+
+  it("returns cached models immediately and asks for revalidation when the version changes", async function () {
+    const cached = cachedEnvironment();
+    const result = await verifyCachedVersion(cached, "1.6.0");
+    assert.isTrue(result.needsBackgroundRefresh);
+    assert.deepEqual(result.snapshot, { ...cached, version: "1.6.0" });
+  });
+
+  it("returns cached models immediately and asks for revalidation after 24 hours", async function () {
+    const cached = cachedEnvironment();
+    cached.checkedAt -= 24 * 60 * 60 * 1000 + 1;
+    const result = await verifyCachedVersion(cached, "1.5.18");
+    assert.isTrue(result.needsBackgroundRefresh);
+    assert.deepEqual(result.snapshot, cached);
+  });
+
+  it("reports a disappeared executable without spawning a process", async function () {
+    let spawns = 0;
+    const result = await fastVerifyAntigravityEnvironment(cachedEnvironment(), {
+      fileExists: async () => false,
+      spawner: async () => {
+        spawns++;
+        return createFakeProcess({ exitCode: 1 });
+      },
+    });
+    assert.equal(spawns, 0);
+    assert.equal(result.snapshot.status, "not_installed");
+    assert.isNull(result.snapshot.binaryPath);
+    assert.isFalse(result.needsBackgroundRefresh);
+  });
+
+  it("requests a full probe when a different custom executable is configured", async function () {
+    const cached = cachedEnvironment();
+    const customBinaryPath = "/new/agy";
+    let spawns = 0;
+    const result = await fastVerifyAntigravityEnvironment(cached, {
+      customBinaryPath,
+      fileExists: async () => true,
+      spawner: async () => {
+        spawns++;
+        return createFakeProcess({});
+      },
+    });
+    assert.equal(spawns, 0);
+    assert.isTrue(result.needsBackgroundRefresh);
+    assert.deepEqual(result.snapshot, {
+      ...cached,
+      binaryPath: customBinaryPath,
+      status: "checking",
+    });
+  });
+
+  it("reports a failed version check without treating stderr as a version", async function () {
+    const result = await fastVerifyAntigravityEnvironment(cachedEnvironment(), {
+      fileExists: async (path) => path === cachedPath,
+      spawner: async () =>
+        createFakeProcess({ stderr: "Permission denied", exitCode: 1 }),
+    });
+    assert.equal(result.snapshot.status, "error");
+    assert.equal(result.snapshot.errorMessage, "Permission denied");
+    assert.isFalse(result.needsBackgroundRefresh);
+  });
+
+  it("starts both full probes before emitting version and path while models are pending", async function () {
+    const commands: string[][] = [];
+    const modelsProcess = createFakeProcess({ stdout: "gemini\tGemini" });
+    let finishModels!: () => void;
+    const pendingModels = new Promise<void>((resolve) => {
+      finishModels = resolve;
+    });
+    let reportPartial!: (value: AntigravityEnvironmentSnapshot) => void;
+    const partialSnapshot = new Promise<AntigravityEnvironmentSnapshot>(
+      (resolve) => {
+        reportPartial = resolve;
+      },
+    );
+    const detection = detectAntigravityEnvironment({
+      customBinaryPath: cachedPath,
+      fileExists: async (path) => path === cachedPath,
+      spawner: async ({ arguments: args }) => {
+        commands.push(args);
+        if (args[0] === "--version") {
+          return createFakeProcess({ stdout: "1.5.18" });
+        }
+        return {
+          ...modelsProcess,
+          wait: async () => {
+            await pendingModels;
+            return modelsProcess.wait();
+          },
+        };
+      },
+      onPartialSnapshot: reportPartial,
+    });
+    try {
+      const partial = await Promise.race([partialSnapshot, detection]);
+      assert.deepEqual(commands, [["--version"], ["models"]]);
+      assert.include(partial, {
+        status: "checking",
+        binaryPath: cachedPath,
+        version: "1.5.18",
+      });
+    } finally {
+      finishModels();
+    }
+    const ready = await detection;
+    assert.equal(ready.status, "ready");
+    assert.deepEqual(ready.models, [{ modelId: "gemini", name: "Gemini" }]);
+  });
+
+  it("uses the models result to distinguish auth, errors and success when version probing fails", async function () {
+    const deps = {
+      customBinaryPath: cachedPath,
+      fileExists: async (path: string) => path === cachedPath,
+    };
+    const probe = (modelsResult: Parameters<typeof createFakeProcess>[0]) =>
+      detectAntigravityEnvironment({
+        ...deps,
+        spawner: async ({ arguments: args }) =>
+          createFakeProcess(
+            args[0] === "--version"
+              ? { stderr: "Version unavailable", exitCode: 1 }
+              : modelsResult,
+          ),
+      });
+
+    assert.equal(
+      (await probe({ stdout: "Unauthenticated" })).status,
+      "need_login",
+    );
+    assert.include(
+      await probe({ stderr: "Network unavailable", exitCode: 1 }),
+      {
+        status: "error",
+        binaryPath: cachedPath,
+        errorMessage: "Version unavailable",
+      },
+    );
+    const ready = await probe({ stdout: "gemini\tGemini" });
+    assert.equal(ready.status, "ready");
+    assert.isNull(ready.version);
+    assert.deepEqual(ready.models, [{ modelId: "gemini", name: "Gemini" }]);
   });
 
   it("parses macOS scutil --proxy output and preserves localhost in NO_PROXY", function () {

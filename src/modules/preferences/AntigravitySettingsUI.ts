@@ -53,11 +53,12 @@ function renderStatus(
   const versionLabel = snapshot.version || "CLI";
 
   if (hero) {
-    hero.dataset.status = snapshot.status;
+    hero.setAttribute("data-status", snapshot.status);
   }
 
   if (badge) {
-    badge.dataset.status = snapshot.status;
+    badge.removeAttribute("data-l10n-id");
+    badge.setAttribute("data-status", snapshot.status);
     switch (snapshot.status) {
       case "ready":
         badge.textContent = getString("pref-antigravity-status-badge-ready");
@@ -82,6 +83,7 @@ function renderStatus(
   }
 
   if (detail) {
+    detail.removeAttribute("data-l10n-id");
     switch (snapshot.status) {
       case "ready":
         detail.textContent = getString("pref-antigravity-status-detail-ready", {
@@ -107,9 +109,9 @@ function renderStatus(
           getString("pref-antigravity-status-badge-error");
         break;
       default:
-        detail.textContent = getString(
-          "pref-antigravity-status-detail-checking",
-        );
+        detail.textContent =
+          getString("pref-antigravity-status-detail-checking") +
+          (snapshot.version ? ` (agy ${snapshot.version})` : "");
         break;
     }
   }
@@ -198,6 +200,14 @@ export async function registerAntigravityPrefsScripts(
   ) as HTMLButtonElement | null;
   const logDrawer = doc.getElementById("pref-antigravity-log-drawer");
   const logBox = doc.getElementById("pref-antigravity-log-output");
+  const antigravityPanel = doc.getElementById("pref-section-antigravity");
+  const ensureCheckedWhenVisible = (): void => {
+    if (antigravityPanel && !antigravityPanel.hidden) {
+      void service.ensureEnvironmentChecked().catch((error) => {
+        ztoolkit.log("[Antigravity] Settings environment check failed:", error);
+      });
+    }
+  };
 
   const syncClearPathVisibility = (): void => {
     if (!clearPathBtn || !binaryInput) return;
@@ -284,19 +294,15 @@ export async function registerAntigravityPrefsScripts(
     binaryInput?.addEventListener("change", () => {
       persistBinaryPath();
       void runBusyAction(async () => {
-        const s = await service.refreshEnvironment();
-        renderStatus(doc, s);
+        await service.refreshEnvironment({ force: true });
       });
     });
-    binaryInput?.addEventListener("blur", persistBinaryPath);
-
     clearPathBtn?.addEventListener("click", () => {
       if (!binaryInput) return;
       binaryInput.value = "";
       persistBinaryPath();
       void runBusyAction(async () => {
-        const s = await service.refreshEnvironment();
-        renderStatus(doc, s);
+        await service.refreshEnvironment({ force: true });
       });
     });
 
@@ -318,8 +324,7 @@ export async function registerAntigravityPrefsScripts(
       .getElementById("pref-antigravity-recheck-btn")
       ?.addEventListener("click", () => {
         void runBusyAction(async () => {
-          const snap = await service.refreshEnvironment();
-          renderStatus(doc, snap);
+          await service.refreshEnvironment({ force: true });
         });
       });
 
@@ -396,32 +401,26 @@ export async function registerAntigravityPrefsScripts(
         });
       });
 
-    const ensureCheckedWhenVisible = (): void => {
-      const snap = service.getSnapshot();
-      if (snap.checkedAt > 0 && snap.status !== "checking") {
-        renderStatus(doc, snap);
-        return;
-      }
-      void runBusyAction(async () => {
-        const next = await service.ensureEnvironmentChecked();
-        renderStatus(doc, next);
-      });
-    };
-
-    const antigravityNavBtn = doc.querySelector(
-      '#pref-section-nav [data-pref-section="antigravity"]',
-    );
-    antigravityNavBtn?.addEventListener("click", ensureCheckedWhenVisible);
-
     const unsub = service.subscribeSnapshot((snap) => renderStatus(doc, snap));
+    const Observer = (
+      win as unknown as { MutationObserver?: typeof MutationObserver }
+    ).MutationObserver;
+    const visibilityObserver =
+      antigravityPanel && Observer
+        ? new Observer(ensureCheckedWhenVisible)
+        : null;
+    if (antigravityPanel && visibilityObserver) {
+      visibilityObserver.observe(antigravityPanel, {
+        attributes: true,
+        attributeFilter: ["hidden"],
+      });
+    }
+
     win.addEventListener(
       "unload",
       () => {
         unsub();
-        antigravityNavBtn?.removeEventListener(
-          "click",
-          ensureCheckedWhenVisible,
-        );
+        visibilityObserver?.disconnect();
         if (copyResetTimer) {
           clearTimeout(copyResetTimer);
           copyResetTimer = null;
@@ -431,17 +430,6 @@ export async function registerAntigravityPrefsScripts(
     );
   }
 
-  const currentSnapshot = service.getSnapshot();
-  renderStatus(doc, currentSnapshot);
-  const antigravityPanel = doc.getElementById("pref-section-antigravity");
-  const isPanelVisible = Boolean(antigravityPanel && !antigravityPanel.hidden);
-  if (
-    isPanelVisible &&
-    (currentSnapshot.checkedAt === 0 || currentSnapshot.status === "checking")
-  ) {
-    await runBusyAction(async () => {
-      const snapshot = await service.ensureEnvironmentChecked();
-      renderStatus(doc, snapshot);
-    });
-  }
+  renderStatus(doc, service.getSnapshot());
+  ensureCheckedWhenVisible();
 }

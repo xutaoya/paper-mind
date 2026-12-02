@@ -46,6 +46,7 @@ pref("readingStatsStyleImportFingerprint", "");
 // Antigravity Mode Settings
 pref("chatEngineMode", "api");
 pref("antigravityBinaryPath", "");
+pref("antigravityCachedEnv", "");
 pref("antigravityModel", "");
 pref("antigravitySandbox", true);
 pref("antigravityEnableZoteroMcp", true);
