@@ -288,4 +288,95 @@ describe("AntigravityAcpClient", function () {
     assert.isTrue(fakeProc.sent.some((m) => m.method === "session/cancel"));
     await client.dispose();
   });
+
+  it("parses ACP plan session/update notifications and normalizes entry statuses", async function () {
+    const spawner: ProcessSpawner = async () =>
+      new FakeAcpProcess((msg, emit) => {
+        if (msg.method === "initialize") {
+          emit({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } });
+        } else if (msg.method === "session/new") {
+          emit({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { sessionId: "acp-plan-1" },
+          });
+        } else if (msg.method === "session/prompt") {
+          queueMicrotask(() => {
+            emit({
+              jsonrpc: "2.0",
+              method: "session/update",
+              params: {
+                sessionId: "acp-plan-1",
+                update: {
+                  sessionUpdate: "plan",
+                  entries: [
+                    {
+                      content: "Inspect paper metadata",
+                      status: "done",
+                      priority: "high",
+                    },
+                    {
+                      title: "Read methods section",
+                      status: "running",
+                      priority: "medium",
+                    },
+                    {
+                      content: "Summarize key findings",
+                      status: "pending",
+                    },
+                    {
+                      content: "Optional check",
+                      status: "skipped",
+                    },
+                  ],
+                },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              id: msg.id,
+              result: { stopReason: "end_turn" },
+            });
+          });
+        }
+      });
+
+    const client = new AntigravityAcpClient({
+      binaryPath: "/usr/local/bin/agy",
+      spawner,
+    });
+    const session = await client.createSession({ cwd: "/tmp/ws" });
+    const planSnapshots: unknown[] = [];
+    await client.prompt(
+      session.sessionId,
+      [{ type: "text", text: "Explain the methodology" }],
+      {
+        onPlanUpdate: (entries) => planSnapshots.push(entries),
+      },
+    );
+
+    assert.deepEqual(planSnapshots, [
+      [
+        {
+          content: "Inspect paper metadata",
+          status: "completed",
+          priority: "high",
+        },
+        {
+          content: "Read methods section",
+          status: "in_progress",
+          priority: "medium",
+        },
+        {
+          content: "Summarize key findings",
+          status: "pending",
+        },
+        {
+          content: "Optional check",
+          status: "skipped",
+        },
+      ],
+    ]);
+    await client.dispose();
+  });
 });

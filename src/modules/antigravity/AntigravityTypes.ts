@@ -46,6 +46,19 @@ export interface AntigravityToolCallInfo {
   content?: string;
 }
 
+export type AntigravityPlanEntryStatus =
+  | "pending"
+  | "in_progress"
+  | "completed"
+  | "failed"
+  | "skipped";
+
+export interface AntigravityPlanEntry {
+  content: string;
+  status: AntigravityPlanEntryStatus;
+  priority?: "high" | "medium" | "low";
+}
+
 export interface AntigravityUsageInfo {
   used?: number;
   size?: number;
@@ -82,6 +95,7 @@ export interface AntigravityTurnCallbacks {
   onTextDelta?: (delta: string) => void;
   onToolCall?: (toolCall: AntigravityToolCallInfo) => void;
   onToolCallUpdate?: (toolCall: AntigravityToolCallInfo) => void;
+  onPlanUpdate?: (entries: AntigravityPlanEntry[]) => void;
   onUsage?: (usage: AntigravityUsageInfo) => void;
   onTitleUpdate?: (title: string) => void;
   onPermissionRequest?: (

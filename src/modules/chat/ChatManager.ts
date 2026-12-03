@@ -62,7 +62,11 @@ import { getSessionArtifactStore } from "./session-artifacts";
 import { getProviderManager } from "../providers";
 import type { ProviderRetryOptions } from "../providers/ProviderManager";
 import {
+  applyAntigravityAcpPlan,
+  applyAntigravityToolCallToPlan,
   classifyAntigravityApprovalTarget,
+  createAntigravityExecutionPlan,
+  finalizeAntigravityExecutionPlan,
   formatAntigravityStatsModelName,
   getAntigravityService,
   mergeAntigravityToolCallUpdate,
@@ -2601,6 +2605,38 @@ export class ChatManager {
       this.onMessageUpdate?.(sendingSession.messages);
     }
 
+    let hasNativeAcpPlan = false;
+    const notifyExecutionPlan = (): void => {
+      if (
+        this.isSessionTracked(sendingSession, sessionRunId) &&
+        this.isSessionActive(sendingSession)
+      ) {
+        this.onExecutionPlanUpdate?.(sendingSession.executionPlan);
+      }
+    };
+    const finalizePlan = (
+      outcome: "completed" | "failed" | "cancelled",
+    ): void => {
+      if (!sendingSession.executionPlan) return;
+      sendingSession.executionPlan =
+        outcome === "cancelled"
+          ? undefined
+          : finalizeAntigravityExecutionPlan(
+              sendingSession.executionPlan,
+              outcome,
+            );
+      if (this.isSessionActive(sendingSession)) {
+        this.onExecutionPlanUpdate?.(sendingSession.executionPlan);
+      }
+    };
+
+    sendingSession.executionPlan = createAntigravityExecutionPlan(
+      content,
+      userMessage.id,
+      assistantTurnStart,
+    );
+    notifyExecutionPlan();
+
     const segments: AntigravityContentSegment[] = [];
     const toolIndexById = new Map<string, number>();
     const toolStatusLabels = {
@@ -2709,6 +2745,7 @@ export class ChatManager {
             flushStreaming();
           },
           onToolCall: (toolCall) => {
+            let mergedInfo = toolCall;
             const existingIdx = toolIndexById.get(toolCall.toolCallId);
             if (existingIdx !== undefined) {
               const existing = segments[existingIdx];
@@ -2717,6 +2754,7 @@ export class ChatManager {
                   existing.info,
                   toolCall,
                 );
+                mergedInfo = existing.info;
               }
             } else {
               toolIndexById.set(toolCall.toolCallId, segments.length);
@@ -2726,9 +2764,18 @@ export class ChatManager {
                 info: toolCall,
               });
             }
+            if (sendingSession.executionPlan) {
+              sendingSession.executionPlan = applyAntigravityToolCallToPlan(
+                sendingSession.executionPlan,
+                mergedInfo,
+                { hasNativePlan: hasNativeAcpPlan },
+              );
+              notifyExecutionPlan();
+            }
             flushStreaming();
           },
           onToolCallUpdate: (toolCall) => {
+            let mergedInfo = toolCall;
             const existingIdx = toolIndexById.get(toolCall.toolCallId);
             if (existingIdx !== undefined) {
               const existing = segments[existingIdx];
@@ -2737,6 +2784,7 @@ export class ChatManager {
                   existing.info,
                   toolCall,
                 );
+                mergedInfo = existing.info;
               }
             } else if (toolCall.toolCallId) {
               toolIndexById.set(toolCall.toolCallId, segments.length);
@@ -2746,7 +2794,27 @@ export class ChatManager {
                 info: toolCall,
               });
             }
+            if (sendingSession.executionPlan) {
+              sendingSession.executionPlan = applyAntigravityToolCallToPlan(
+                sendingSession.executionPlan,
+                mergedInfo,
+                { hasNativePlan: hasNativeAcpPlan },
+              );
+              notifyExecutionPlan();
+            }
             flushStreaming();
+          },
+          onPlanUpdate: (entries) => {
+            if (entries.length === 0) return;
+            hasNativeAcpPlan = true;
+            const basePlan =
+              sendingSession.executionPlan ||
+              createAntigravityExecutionPlan(content, userMessage.id);
+            sendingSession.executionPlan = applyAntigravityAcpPlan(
+              basePlan,
+              entries,
+            );
+            notifyExecutionPlan();
           },
           onUsage: (usage) => {
             if (typeof usage.used === "number" && usage.used >= 0) {
@@ -2869,6 +2937,7 @@ export class ChatManager {
       assistantMessage.streamingState = undefined;
       assistantMessage.timestamp = Date.now();
       sendingSession.updatedAt = Date.now();
+      finalizePlan("completed");
       recordAntigravityTurnStats(promptResult.usage);
 
       await this.sessionStorage.updateMessageContent(
@@ -2893,6 +2962,7 @@ export class ChatManager {
       if (isAbortError(error) || abortSignal?.aborted) {
         assistantMessage.content = renderSegments();
         assistantMessage.streamingState = "interrupted";
+        finalizePlan("cancelled");
         recordAntigravityTurnStats(null);
         await this.sessionStorage.updateMessageContent(
           sendingSession.id,
@@ -2912,6 +2982,7 @@ export class ChatManager {
       ztoolkit.log("[ChatManager] Antigravity turn failed:", error);
       assistantMessage.content = renderSegments();
       assistantMessage.streamingState = "interrupted";
+      finalizePlan("failed");
       await this.sessionStorage.updateMessageContent(
         sendingSession.id,
         assistantMessage.id,

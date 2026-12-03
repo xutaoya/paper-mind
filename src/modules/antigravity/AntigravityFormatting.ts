@@ -1,7 +1,14 @@
-import type { ChatMessageTurnUsage } from "../../types/chat";
+import type {
+  ChatMessageTurnUsage,
+  ExecutionPlan,
+  ExecutionPlanStatus,
+  ExecutionPlanStep,
+  ExecutionPlanStepStatus,
+} from "../../types/chat";
 import type {
   AntigravityPermissionDecision,
   AntigravityPermissionRequest,
+  AntigravityPlanEntry,
   AntigravityToolCallInfo,
   AntigravityUsageInfo,
 } from "./AntigravityTypes";
@@ -630,4 +637,264 @@ export function formatAntigravityStatsModelName(
     return label;
   }
   return `Antigravity · ${label}`;
+}
+
+const ANTIGRAVITY_PLANNING_STEP_ID = "planning";
+const ANTIGRAVITY_PLANNING_STEP_TITLE = "Understand your request";
+
+function getAntigravityToolPlanTitle(
+  toolCall: AntigravityToolCallInfo,
+): string {
+  const normalizedName = stripAntigravityToolPrefix(
+    toolCall.title || toolCall.kind || "",
+  );
+  switch (normalizedName) {
+    case "list_all_items":
+    case "search_items":
+    case "search_fulltext":
+    case "list_saved_searches":
+    case "run_saved_search":
+    case "get_recent":
+    case "get_collections":
+    case "get_collection_items":
+    case "get_tags":
+    case "search_by_tag":
+      return "Find relevant papers in Zotero";
+    case "get_item_metadata":
+    case "get_paper_metadata":
+      return "Inspect paper metadata";
+    case "get_item_notes":
+    case "get_note_content":
+    case "get_annotations":
+    case "search_notes":
+      return "Review notes and annotations";
+    case "get_paper_section":
+    case "search_paper_content":
+    case "get_pages":
+    case "search_with_regex":
+    case "get_outline":
+    case "list_sections":
+    case "get_page_count":
+    case "get_pdf_selection":
+    case "get_full_text":
+      return "Read paper evidence";
+    case "web_search":
+      return "Check information outside Zotero";
+    case "search_scholarly_sources":
+      return "Search scholarly sources";
+    case "download":
+      return "Download requested file";
+    case "create_note":
+    case "append_to_note":
+      return "Write findings to a Zotero note";
+    case "batch_update_tags":
+      return "Update Zotero tags";
+    case "add_item":
+      return "Add an item to Zotero";
+    default:
+      return truncateText(normalizedName || "Run Antigravity step", 80);
+  }
+}
+
+function mapAntigravityToolStatusToStepStatus(
+  status?: string,
+): ExecutionPlanStepStatus {
+  const normalized = (status || "").trim().toLowerCase();
+  if (
+    normalized === "completed" ||
+    normalized === "done" ||
+    normalized === "success"
+  ) {
+    return "completed";
+  }
+  if (normalized === "failed" || normalized === "error") {
+    return "failed";
+  }
+  if (
+    normalized === "denied" ||
+    normalized === "cancelled" ||
+    normalized === "canceled"
+  ) {
+    return "denied";
+  }
+  return "in_progress";
+}
+
+function mapAcpPlanStatusToStepStatus(
+  status: AntigravityPlanEntry["status"],
+): ExecutionPlanStepStatus {
+  switch (status) {
+    case "completed":
+    case "skipped":
+      return "completed";
+    case "failed":
+      return "failed";
+    case "in_progress":
+      return "in_progress";
+    default:
+      return "pending";
+  }
+}
+
+export function createAntigravityExecutionPlan(
+  summary: string,
+  sourceMessageId?: string,
+  now: number = Date.now(),
+): ExecutionPlan {
+  const cleanedSummary = summary.trim() || "Handle current user request";
+  return {
+    id: `ag-plan-${now}`,
+    sourceMessageId,
+    summary: truncateText(cleanedSummary, 120),
+    status: "in_progress",
+    steps: [
+      {
+        id: ANTIGRAVITY_PLANNING_STEP_ID,
+        title: ANTIGRAVITY_PLANNING_STEP_TITLE,
+        status: "in_progress",
+        startedAt: now,
+      },
+    ],
+    activeStepId: ANTIGRAVITY_PLANNING_STEP_ID,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function applyAntigravityAcpPlan(
+  plan: ExecutionPlan,
+  entries: ReadonlyArray<AntigravityPlanEntry>,
+  now: number = Date.now(),
+): ExecutionPlan {
+  const existingByIndex = plan.steps;
+  const steps: ExecutionPlanStep[] = entries.map((entry, idx) => {
+    const id = `acp-plan-${idx}`;
+    const prev = existingByIndex[idx];
+    const sameStep = prev?.id === id && prev.title === entry.content;
+    const status = mapAcpPlanStatusToStepStatus(entry.status);
+    const isTerminal = status === "completed" || status === "failed";
+    return {
+      id,
+      title: entry.content,
+      status,
+      detail: entry.status === "skipped" ? "Skipped" : undefined,
+      startedAt: sameStep
+        ? prev.startedAt
+        : status !== "pending"
+          ? now
+          : undefined,
+      completedAt: isTerminal
+        ? sameStep && prev.completedAt
+          ? prev.completedAt
+          : now
+        : undefined,
+    };
+  });
+
+  const activeStep = steps.find((step) => step.status === "in_progress");
+  return {
+    ...plan,
+    status: "in_progress",
+    steps,
+    activeStepId: activeStep?.id,
+    updatedAt: now,
+  };
+}
+
+export function applyAntigravityToolCallToPlan(
+  plan: ExecutionPlan,
+  toolCall: AntigravityToolCallInfo,
+  options: { hasNativePlan?: boolean; now?: number } = {},
+): ExecutionPlan {
+  if (options.hasNativePlan) {
+    return plan;
+  }
+  const now = options.now ?? Date.now();
+  const stepId = `tool:${toolCall.toolCallId}`;
+  const stepStatus = mapAntigravityToolStatusToStepStatus(toolCall.status);
+  const title = getAntigravityToolPlanTitle(toolCall);
+  const toolName = stripAntigravityToolPrefix(
+    toolCall.title || toolCall.kind || "",
+  );
+  const isTerminal =
+    stepStatus === "completed" ||
+    stepStatus === "failed" ||
+    stepStatus === "denied";
+
+  const steps: ExecutionPlanStep[] = plan.steps.map((step) => {
+    if (
+      step.id === ANTIGRAVITY_PLANNING_STEP_ID &&
+      step.status === "in_progress"
+    ) {
+      return {
+        ...step,
+        status: "completed",
+        completedAt: step.completedAt ?? now,
+      };
+    }
+    return { ...step };
+  });
+
+  const existingIdx = steps.findIndex((step) => step.id === stepId);
+  if (existingIdx >= 0) {
+    const existing = steps[existingIdx];
+    steps[existingIdx] = {
+      ...existing,
+      title: title || existing.title,
+      toolName: toolName || existing.toolName,
+      status: stepStatus,
+      startedAt: existing.startedAt ?? now,
+      completedAt: isTerminal ? (existing.completedAt ?? now) : undefined,
+    };
+  } else {
+    steps.push({
+      id: stepId,
+      title,
+      toolName,
+      status: stepStatus,
+      startedAt: now,
+      completedAt: isTerminal ? now : undefined,
+    });
+  }
+
+  let activeStepId: string | undefined;
+  for (let i = steps.length - 1; i >= 0; i--) {
+    if (steps[i].status === "in_progress") {
+      activeStepId = steps[i].id;
+      break;
+    }
+  }
+
+  return {
+    ...plan,
+    status: "in_progress",
+    steps,
+    activeStepId,
+    updatedAt: now,
+  };
+}
+
+export function finalizeAntigravityExecutionPlan(
+  plan: ExecutionPlan,
+  outcome: Extract<ExecutionPlanStatus, "completed" | "failed">,
+  now: number = Date.now(),
+): ExecutionPlan {
+  const steps: ExecutionPlanStep[] = plan.steps.map((step) => {
+    if (step.status !== "in_progress") {
+      return { ...step };
+    }
+    return {
+      ...step,
+      status: outcome,
+      completedAt: step.completedAt ?? now,
+    };
+  });
+
+  return {
+    ...plan,
+    status: outcome,
+    steps,
+    activeStepId: undefined,
+    updatedAt: now,
+  };
 }

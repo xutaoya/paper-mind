@@ -4,6 +4,8 @@ import type {
   AntigravityPermissionDecision,
   AntigravityPermissionOption,
   AntigravityPermissionRequest,
+  AntigravityPlanEntry,
+  AntigravityPlanEntryStatus,
   AntigravityPromptBlock,
   AntigravityPromptResult,
   AntigravityToolCallInfo,
@@ -75,6 +77,61 @@ function normalizeAcpUsage(raw: unknown): AntigravityUsageInfo | undefined {
   };
   const hasAny = Object.values(usage).some((v) => v !== undefined);
   return hasAny ? usage : undefined;
+}
+
+function normalizeAcpPlanStatus(raw: unknown): AntigravityPlanEntryStatus {
+  const status = String(raw || "")
+    .trim()
+    .toLowerCase();
+  if (
+    status === "completed" ||
+    status === "done" ||
+    status === "finished" ||
+    status === "success"
+  ) {
+    return "completed";
+  }
+  if (
+    status === "in_progress" ||
+    status === "in-progress" ||
+    status === "running" ||
+    status === "active"
+  ) {
+    return "in_progress";
+  }
+  if (status === "failed" || status === "error") {
+    return "failed";
+  }
+  if (status === "skipped" || status === "cancelled" || status === "canceled") {
+    return "skipped";
+  }
+  return "pending";
+}
+
+function normalizeAcpPlanEntries(raw: unknown): AntigravityPlanEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: AntigravityPlanEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const obj = item as Record<string, unknown>;
+    const content = String(obj.content ?? obj.title ?? "").trim();
+    if (!content) continue;
+    const priorityRaw = String(obj.priority || "")
+      .trim()
+      .toLowerCase();
+    const priority =
+      priorityRaw === "high" ||
+      priorityRaw === "medium" ||
+      priorityRaw === "low"
+        ? priorityRaw
+        : undefined;
+    entries.push({
+      content,
+      status: normalizeAcpPlanStatus(obj.status),
+      ...(priority ? { priority } : {}),
+    });
+  }
+  return entries;
 }
 
 function extractToolContentText(value: unknown): string | undefined {
@@ -475,6 +532,12 @@ export class AntigravityAcpClient {
           content: extractToolContentText(update.content),
         };
         if (info.toolCallId) callbacks.onToolCallUpdate?.(info);
+        break;
+      }
+      case "plan": {
+        if (Array.isArray(update.entries)) {
+          callbacks.onPlanUpdate?.(normalizeAcpPlanEntries(update.entries));
+        }
         break;
       }
       case "usage_update": {

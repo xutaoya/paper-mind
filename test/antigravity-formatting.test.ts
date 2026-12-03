@@ -1,8 +1,12 @@
 import { assert } from "chai";
 import {
+  applyAntigravityAcpPlan,
+  applyAntigravityToolCallToPlan,
   buildAntigravityToolCallTag,
   classifyAntigravityApprovalTarget,
+  createAntigravityExecutionPlan,
   extractReadableToolOutput,
+  finalizeAntigravityExecutionPlan,
   formatAntigravityStatsModelName,
   formatAntigravityToolArgs,
   mergeAntigravityToolCallUpdate,
@@ -411,5 +415,82 @@ describe("Antigravity formatting & permission helpers", function () {
       "Antigravity · Gemini 3.1 Pro",
     );
     assert.equal(formatAntigravityStatsModelName(""), "Antigravity");
+  });
+
+  it("maps native ACP plans and tool-call fallbacks into ExecutionPlan lifecycle", function () {
+    let plan = createAntigravityExecutionPlan(
+      "Explain the inverse warping algorithm in this paper",
+      "user-msg-1",
+      1000,
+    );
+    assert.equal(plan.status, "in_progress");
+    assert.equal(plan.sourceMessageId, "user-msg-1");
+    assert.equal(plan.steps.length, 1);
+    assert.equal(plan.activeStepId, "planning");
+
+    // Tool-call fallback before any native ACP plan arrives
+    plan = applyAntigravityToolCallToPlan(
+      plan,
+      {
+        toolCallId: "tc-1",
+        title: "Run mcp_zotero-papermind_get_pages",
+        status: "in_progress",
+      },
+      { hasNativePlan: false, now: 1100 },
+    );
+    assert.equal(plan.steps[0].status, "completed");
+    assert.equal(plan.steps[1].title, "Read paper evidence");
+    assert.equal(plan.steps[1].status, "in_progress");
+    assert.equal(plan.activeStepId, "tool:tc-1");
+
+    plan = applyAntigravityToolCallToPlan(
+      plan,
+      {
+        toolCallId: "tc-1",
+        title: "Run mcp_zotero-papermind_get_pages",
+        status: "completed",
+      },
+      { hasNativePlan: false, now: 1200 },
+    );
+    assert.equal(plan.steps[1].status, "completed");
+    assert.isUndefined(plan.activeStepId);
+
+    // Native ACP plan replaces fallback steps and takes precedence over later tool calls
+    plan = applyAntigravityAcpPlan(
+      plan,
+      [
+        { content: "Read section 3", status: "completed" },
+        { content: "Derive equations 15-17", status: "in_progress" },
+        { content: "Summarize results", status: "pending" },
+      ],
+      1300,
+    );
+    assert.equal(plan.steps.length, 3);
+    assert.equal(plan.steps[0].title, "Read section 3");
+    assert.equal(plan.steps[0].status, "completed");
+    assert.equal(plan.steps[1].status, "in_progress");
+    assert.equal(plan.activeStepId, "acp-plan-1");
+
+    const unchanged = applyAntigravityToolCallToPlan(
+      plan,
+      {
+        toolCallId: "tc-2",
+        title: "get_annotations",
+        status: "in_progress",
+      },
+      { hasNativePlan: true, now: 1400 },
+    );
+    assert.strictEqual(unchanged, plan);
+
+    // Finalize completed / failed cleanly
+    const completed = finalizeAntigravityExecutionPlan(plan, "completed", 1500);
+    assert.equal(completed.status, "completed");
+    assert.equal(completed.steps[1].status, "completed");
+    assert.isUndefined(completed.activeStepId);
+
+    const failed = finalizeAntigravityExecutionPlan(plan, "failed", 1500);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.steps[1].status, "failed");
+    assert.isUndefined(failed.activeStepId);
   });
 });
