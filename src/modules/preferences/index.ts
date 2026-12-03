@@ -9,7 +9,7 @@ import {
 } from "./PreferencesManager";
 import { registerMineruPrefsScripts } from "./MinerUSettingsUI";
 import { registerExaPrefsScripts } from "./ExaSettingsUI";
-import { registerAntigravityPrefsScripts } from "./AntigravitySettingsUI";
+import { registerExternalAgentsPrefsScripts } from "./ExternalAgentsSettingsUI";
 import type { PrefsRefreshOptions } from "./types";
 
 export async function registerPrefsScripts(_window: Window): Promise<void> {
@@ -27,10 +27,10 @@ export async function registerPrefsScripts(_window: Window): Promise<void> {
   );
 
   try {
-    await registerAntigravityPrefsScripts(_window);
+    await registerExternalAgentsPrefsScripts(_window);
   } catch (error) {
     ztoolkit.log(
-      "[Preferences] Failed to initialize Antigravity prefs:",
+      "[Preferences] Failed to initialize External Agents prefs:",
       error,
     );
   }

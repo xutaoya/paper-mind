@@ -1,6 +1,6 @@
 export const PREFERENCES_SECTION_IDS = [
   "models",
-  "antigravity",
+  "external-agents",
   "pdf",
   "web-search",
   "ui",
@@ -16,17 +16,21 @@ const LAST_SECTION_STORAGE_KEY = "paperchat.prefs.lastSection";
 
 const PREFERENCES_SECTION_ID_SET = new Set<string>(PREFERENCES_SECTION_IDS);
 
-function isPreferencesSectionId(
-  value: string | null,
-): value is PreferencesSectionId {
-  return !!value && PREFERENCES_SECTION_ID_SET.has(value);
+function normalizeSectionId(value: string | null): PreferencesSectionId | null {
+  if (!value) return null;
+  if (value === "antigravity") {
+    return "external-agents";
+  }
+  return PREFERENCES_SECTION_ID_SET.has(value)
+    ? (value as PreferencesSectionId)
+    : null;
 }
 
 function getStoredSection(doc: Document): PreferencesSectionId | null {
   try {
     const stored =
       doc.defaultView?.sessionStorage.getItem(LAST_SECTION_STORAGE_KEY) ?? null;
-    return isPreferencesSectionId(stored) ? stored : null;
+    return normalizeSectionId(stored);
   } catch {
     return null;
   }
@@ -103,8 +107,10 @@ export function bindPreferencesSectionNav(doc: Document): void {
       return;
     }
 
-    const sectionId = target.getAttribute("data-pref-section");
-    if (!isPreferencesSectionId(sectionId)) {
+    const sectionId = normalizeSectionId(
+      target.getAttribute("data-pref-section"),
+    );
+    if (!sectionId) {
       return;
     }
 

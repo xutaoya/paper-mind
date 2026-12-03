@@ -51,7 +51,72 @@ let cachedMacOsProxyEnv: {
   env: Record<string, string>;
   fetchedAt: number;
 } | null = null;
-const MACOS_PROXY_CACHE_TTL_MS = 30_000;
+let cachedWindowsProxyEnv: {
+  env: Record<string, string>;
+  fetchedAt: number;
+} | null = null;
+const SYSTEM_PROXY_CACHE_TTL_MS = 30_000;
+
+export function getWindowsSystemRoot(
+  readEnv: (name: string) => string = getEnvVar,
+): string {
+  const root = (readEnv("SystemRoot") || readEnv("WINDIR") || "C:\\Windows")
+    .trim()
+    .replace(/[\\/]+$/, "");
+  return root || "C:\\Windows";
+}
+
+export function getWindowsSystemBinaryPath(
+  relativePath: string,
+  systemRoot: string = getWindowsSystemRoot(),
+): string {
+  const cleanRoot = systemRoot.replace(/[\\/]+$/, "") || "C:\\Windows";
+  const cleanRel = relativePath.replace(/^[\\/]+/, "");
+  return `${cleanRoot}\\${cleanRel}`;
+}
+
+export function resolveWindowsSpawnCommand(
+  command: string,
+  args: string[],
+  systemRoot: string = getWindowsSystemRoot(),
+): { command: string; arguments: string[] } {
+  const trimmed = command.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === "powershell.exe" || lower === "powershell") {
+    return {
+      command: getWindowsSystemBinaryPath(
+        "System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        systemRoot,
+      ),
+      arguments: args,
+    };
+  }
+  if (lower === "where.exe" || lower === "where") {
+    return {
+      command: getWindowsSystemBinaryPath("System32\\where.exe", systemRoot),
+      arguments: args,
+    };
+  }
+  if (lower === "cmd.exe" || lower === "cmd") {
+    return {
+      command: getWindowsSystemBinaryPath("System32\\cmd.exe", systemRoot),
+      arguments: args,
+    };
+  }
+  if (lower === "reg.exe" || lower === "reg") {
+    return {
+      command: getWindowsSystemBinaryPath("System32\\reg.exe", systemRoot),
+      arguments: args,
+    };
+  }
+  if (/\.(?:cmd|bat)$/i.test(trimmed)) {
+    return {
+      command: getWindowsSystemBinaryPath("System32\\cmd.exe", systemRoot),
+      arguments: ["/d", "/c", trimmed, ...args],
+    };
+  }
+  return { command: trimmed, arguments: args };
+}
 
 export function mergeNoProxyList(
   existing: string,
@@ -154,7 +219,7 @@ async function resolveMacOsSystemProxyEnv(): Promise<Record<string, string>> {
   const now = Date.now();
   if (
     cachedMacOsProxyEnv &&
-    now - cachedMacOsProxyEnv.fetchedAt < MACOS_PROXY_CACHE_TTL_MS
+    now - cachedMacOsProxyEnv.fetchedAt < SYSTEM_PROXY_CACHE_TTL_MS
   ) {
     return cachedMacOsProxyEnv.env;
   }
@@ -173,6 +238,151 @@ async function resolveMacOsSystemProxyEnv(): Promise<Record<string, string>> {
     const noProxy = mergeNoProxyList(parsed.NO_PROXY || "");
     const env = { ...parsed, NO_PROXY: noProxy, no_proxy: noProxy };
     cachedMacOsProxyEnv = { env, fetchedAt: now };
+    return env;
+  } catch {
+    const noProxy = mergeNoProxyList("");
+    return { NO_PROXY: noProxy, no_proxy: noProxy };
+  }
+}
+
+function normalizeProxyUrl(
+  rawValue: string,
+  defaultScheme: "http" | "socks5" = "http",
+): string {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return "";
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${defaultScheme}://${trimmed}`;
+}
+
+export function parseWindowsRegProxy(output: string): Record<string, string> {
+  const readRegValue = (name: string): string => {
+    const match = output.match(
+      new RegExp(`^\\s*${name}\\s+REG_[A-Z_]+\\s+(.+)$`, "im"),
+    );
+    return match ? match[1].trim() : "";
+  };
+
+  const proxyEnableRaw = readRegValue("ProxyEnable").toLowerCase();
+  const proxyEnabled =
+    proxyEnableRaw === "0x1" ||
+    proxyEnableRaw === "1" ||
+    parseInt(proxyEnableRaw, 16) === 1;
+  if (!proxyEnabled) {
+    return {};
+  }
+
+  const proxyServer = readRegValue("ProxyServer");
+  if (!proxyServer) {
+    return {};
+  }
+
+  const env: Record<string, string> = {};
+  if (proxyServer.includes("=")) {
+    for (const part of proxyServer.split(";")) {
+      const eqIdx = part.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const proto = part.slice(0, eqIdx).trim().toLowerCase();
+      const target = part.slice(eqIdx + 1).trim();
+      if (!target) continue;
+      if (proto === "http") {
+        const url = normalizeProxyUrl(target, "http");
+        env.HTTP_PROXY = url;
+        env.http_proxy = url;
+      } else if (proto === "https") {
+        const url = normalizeProxyUrl(target, "http");
+        env.HTTPS_PROXY = url;
+        env.https_proxy = url;
+      } else if (
+        proto === "socks" ||
+        proto === "socks5" ||
+        proto === "socks4"
+      ) {
+        const url = normalizeProxyUrl(target, "socks5");
+        env.ALL_PROXY = url;
+        env.all_proxy = url;
+      }
+    }
+    if (env.ALL_PROXY) {
+      if (!env.HTTPS_PROXY) {
+        env.HTTPS_PROXY = env.ALL_PROXY;
+        env.https_proxy = env.ALL_PROXY;
+      }
+      if (!env.HTTP_PROXY) {
+        env.HTTP_PROXY = env.ALL_PROXY;
+        env.http_proxy = env.ALL_PROXY;
+      }
+    }
+  } else {
+    const url = normalizeProxyUrl(proxyServer, "http");
+    if (url) {
+      env.HTTP_PROXY = url;
+      env.http_proxy = url;
+      env.HTTPS_PROXY = url;
+      env.https_proxy = url;
+      if (/^socks/i.test(url)) {
+        env.ALL_PROXY = url;
+        env.all_proxy = url;
+      }
+    }
+  }
+
+  if (Object.keys(env).length > 0) {
+    const overrideRaw = readRegValue("ProxyOverride");
+    const overrides = overrideRaw
+      .split(";")
+      .map((item) => item.trim())
+      .filter((item) => Boolean(item) && item.toLowerCase() !== "<local>");
+    const noProxy = mergeNoProxyList("", overrides);
+    env.NO_PROXY = noProxy;
+    env.no_proxy = noProxy;
+  }
+
+  return env;
+}
+
+async function resolveWindowsSystemProxyEnv(): Promise<Record<string, string>> {
+  const existingProxy =
+    getEnvVar("HTTPS_PROXY") ||
+    getEnvVar("https_proxy") ||
+    getEnvVar("HTTP_PROXY") ||
+    getEnvVar("http_proxy") ||
+    getEnvVar("ALL_PROXY") ||
+    getEnvVar("all_proxy");
+  if (existingProxy) {
+    const noProxy = mergeNoProxyList(
+      getEnvVar("NO_PROXY") || getEnvVar("no_proxy"),
+    );
+    return { NO_PROXY: noProxy, no_proxy: noProxy };
+  }
+
+  const now = Date.now();
+  if (
+    cachedWindowsProxyEnv &&
+    now - cachedWindowsProxyEnv.fetchedAt < SYSTEM_PROXY_CACHE_TTL_MS
+  ) {
+    return cachedWindowsProxyEnv.env;
+  }
+
+  try {
+    const res = await runProcessCapture(
+      {
+        command: getWindowsSystemBinaryPath("System32\\reg.exe"),
+        arguments: [
+          "query",
+          "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings",
+        ],
+        timeoutMs: 3000,
+        skipProxyProbe: true,
+      },
+      defaultProcessSpawner,
+    );
+    const parsed = res.exitCode === 0 ? parseWindowsRegProxy(res.stdout) : {};
+    const noProxy = mergeNoProxyList(parsed.NO_PROXY || "");
+    const env = { ...parsed, NO_PROXY: noProxy, no_proxy: noProxy };
+    cachedWindowsProxyEnv = { env, fetchedAt: now };
     return env;
   } catch {
     const noProxy = mergeNoProxyList("");
@@ -366,18 +576,24 @@ export const defaultProcessSpawner: ProcessSpawner = async (
   const Subprocess = loadGeckoSubprocess();
   const platform = detectHostPlatform();
   const homeDir = getUserHomeDirectory();
-  const enrichedPath = buildEnrichedPath(platform, homeDir, getEnvVar("PATH"));
+  const currentPath =
+    platform === "windows"
+      ? getEnvVar("Path") || getEnvVar("PATH")
+      : getEnvVar("PATH");
+  const enrichedPath = buildEnrichedPath(platform, homeDir, currentPath);
   const proxyEnv =
-    platform === "macos" && !options.skipProxyProbe
+    !options.skipProxyProbe && platform === "macos"
       ? await resolveMacOsSystemProxyEnv()
-      : {
-          NO_PROXY: mergeNoProxyList(
-            getEnvVar("NO_PROXY") || getEnvVar("no_proxy"),
-          ),
-          no_proxy: mergeNoProxyList(
-            getEnvVar("NO_PROXY") || getEnvVar("no_proxy"),
-          ),
-        };
+      : !options.skipProxyProbe && platform === "windows"
+        ? await resolveWindowsSystemProxyEnv()
+        : {
+            NO_PROXY: mergeNoProxyList(
+              getEnvVar("NO_PROXY") || getEnvVar("no_proxy"),
+            ),
+            no_proxy: mergeNoProxyList(
+              getEnvVar("NO_PROXY") || getEnvVar("no_proxy"),
+            ),
+          };
 
   const env: Record<string, string> = {
     ...proxyEnv,
@@ -386,9 +602,14 @@ export const defaultProcessSpawner: ProcessSpawner = async (
     ...(options.environment || {}),
   };
 
+  const resolvedSpawn =
+    platform === "windows"
+      ? resolveWindowsSpawnCommand(options.command, options.arguments)
+      : { command: options.command, arguments: options.arguments };
+
   const proc = await Subprocess.call({
-    command: options.command,
-    arguments: options.arguments,
+    command: resolvedSpawn.command,
+    arguments: resolvedSpawn.arguments,
     workdir: options.workdir || (homeDir ? homeDir : undefined),
     environment: env,
     environmentAppend: true,

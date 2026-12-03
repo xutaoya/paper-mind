@@ -1,4 +1,8 @@
 import { showPreferencesSection } from "./PreferencesSectionNav";
+import {
+  showExternalAgentTab,
+  type ExternalAgentId,
+} from "./ExternalAgentsSettingsUI";
 
 const AGENT_MAX_PLANNING_ITERATIONS_INPUT_ID =
   "pref-agent-max-planning-iterations";
@@ -54,25 +58,35 @@ export function openAgentMaxPlanningIterationsSettings(): void {
   focusAgentMaxPlanningIterationsInput();
 }
 
-function focusAntigravitySection(attempt: number = 0): void {
+function focusExternalAgentSection(
+  agentId: ExternalAgentId = "antigravity",
+  attempt: number = 0,
+): void {
   const prefsWindow = getLivePreferencesWindow();
   const panel = prefsWindow?.document.getElementById(
-    "pref-section-antigravity",
+    "pref-section-external-agents",
   );
   if (prefsWindow && panel && panel.isConnected !== false) {
-    showPreferencesSection(prefsWindow.document, "antigravity");
+    showPreferencesSection(prefsWindow.document, "external-agents");
+    showExternalAgentTab(prefsWindow.document, agentId);
     return;
   }
   if (attempt >= PREFERENCES_FOCUS_MAX_ATTEMPTS) {
     return;
   }
   globalThis.setTimeout(
-    () => focusAntigravitySection(attempt + 1),
+    () => focusExternalAgentSection(agentId, attempt + 1),
     attempt === 0 ? 0 : PREFERENCES_FOCUS_RETRY_DELAY_MS,
   );
 }
 
-export function openAntigravitySettings(): void {
+export function openExternalAgentSettings(
+  agentId: ExternalAgentId = "antigravity",
+): void {
   Zotero.Utilities.Internal.openPreferences(PAPERCHAT_PREFERENCES_PANE_ID);
-  focusAntigravitySection();
+  focusExternalAgentSection(agentId);
+}
+
+export function openAntigravitySettings(): void {
+  openExternalAgentSettings("antigravity");
 }

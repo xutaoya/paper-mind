@@ -270,6 +270,12 @@ pref-embedding-unavailable-ollama = Ollama is running but no embedding model ins
 pref-embedding-unavailable-none = No embedding service available. Configure Gemini or OpenAI API Key in Settings.
 
 
+pref-nav-external-agents = External Agents
+
+pref-external-agents-desc = Connect local official CLI agents (such as Antigravity, with room for Codex and others) running in an isolated sandbox with local 127.0.0.1 MCP access to your Zotero library.
+
+pref-external-agents-tabs-aria = External agent switcher
+
 pref-nav-antigravity = Antigravity
 
 pref-antigravity-desc = Run the official Antigravity CLI via ACP in an isolated sandbox, connected to your Zotero library through a local 127.0.0.1 MCP server.

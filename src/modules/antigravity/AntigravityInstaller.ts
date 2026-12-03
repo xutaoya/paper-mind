@@ -6,6 +6,7 @@ import type {
 import {
   defaultProcessSpawner,
   detectHostPlatform,
+  getWindowsSystemBinaryPath,
   runProcessCapture,
 } from "./AntigravitySubprocess";
 import {
@@ -73,7 +74,9 @@ export async function installOfficialAntigravityCli(
   const spawnArgs =
     platform === "windows"
       ? {
-          command: "powershell.exe",
+          command: getWindowsSystemBinaryPath(
+            "System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+          ),
           arguments: [
             "-NoProfile",
             "-ExecutionPolicy",

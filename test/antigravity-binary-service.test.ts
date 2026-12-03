@@ -2,10 +2,12 @@ import { assert } from "chai";
 import {
   detectAntigravityEnvironment,
   fastVerifyAntigravityEnvironment,
+  findAntigravityBinary,
   getDefaultCandidatePaths,
   isAuthRequiredError,
   parseModelsOutput,
   parseVersionOutput,
+  selectBestWindowsExecutable,
 } from "../src/modules/antigravity/AntigravityBinaryService.ts";
 import {
   extractAuthUrlFromLine,
@@ -14,6 +16,8 @@ import {
 import {
   mergeNoProxyList,
   parseMacOsScutilProxy,
+  parseWindowsRegProxy,
+  resolveWindowsSpawnCommand,
   runProcessCapture,
 } from "../src/modules/antigravity/AntigravitySubprocess.ts";
 import type {
@@ -408,5 +412,123 @@ describe("AntigravityBinaryService & Installer helpers", function () {
     assert.notEqual(res.exitCode, 0);
     assert.include(res.stderr, "Fetching available models...");
     assert.include(res.stderr, "timed out");
+  });
+
+  it("prefers .exe over .cmd and extensionless shims on Windows and wraps .cmd via cmd.exe", async function () {
+    const winPaths = getDefaultCandidatePaths(
+      "windows",
+      "C:\\Users\\alice",
+      "C:\\Users\\alice\\AppData\\Local",
+    );
+    assert.include(
+      winPaths,
+      "C:\\Users\\alice\\AppData\\Local\\Programs\\Antigravity\\bin\\agy.exe",
+    );
+    assert.include(
+      winPaths,
+      "C:\\Users\\alice\\AppData\\Local\\Programs\\Antigravity\\bin\\agy.cmd",
+    );
+
+    assert.equal(
+      selectBestWindowsExecutable([
+        "C:\\Users\\alice\\AppData\\Local\\Programs\\Antigravity\\bin\\agy",
+        "C:\\Users\\alice\\AppData\\Local\\Programs\\Antigravity\\bin\\agy.cmd",
+        "C:\\Users\\alice\\.local\\bin\\agy.exe",
+      ]),
+      "C:\\Users\\alice\\.local\\bin\\agy.exe",
+    );
+    assert.equal(
+      selectBestWindowsExecutable([
+        "C:\\Users\\alice\\AppData\\Local\\Programs\\Antigravity\\bin\\agy",
+        "C:\\Users\\alice\\AppData\\Local\\Programs\\Antigravity\\bin\\agy.cmd",
+      ]),
+      "C:\\Users\\alice\\AppData\\Local\\Programs\\Antigravity\\bin\\agy.cmd",
+    );
+
+    const foundViaWhere = await findAntigravityBinary({
+      platform: "windows",
+      homeDir: "C:\\Users\\alice",
+      localAppData: "C:\\Users\\alice\\AppData\\Local",
+      fileExists: async () => false,
+      spawner: async (opts) => {
+        assert.include(opts.command.toLowerCase(), "where.exe");
+        return createFakeProcess({
+          stdout: [
+            "C:\\Tools\\Antigravity\\bin\\agy",
+            "C:\\Tools\\Antigravity\\bin\\agy.cmd",
+            "C:\\Tools\\Antigravity\\bin\\agy.exe",
+          ].join("\r\n"),
+          exitCode: 0,
+        });
+      },
+    });
+    assert.equal(foundViaWhere, "C:\\Tools\\Antigravity\\bin\\agy.exe");
+
+    assert.deepEqual(
+      resolveWindowsSpawnCommand("powershell.exe", ["-NoProfile"], "D:\\WIN"),
+      {
+        command: "D:\\WIN\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+        arguments: ["-NoProfile"],
+      },
+    );
+    assert.deepEqual(
+      resolveWindowsSpawnCommand(
+        "C:\\Users\\alice\\AppData\\Local\\Programs\\Antigravity\\bin\\agy.cmd",
+        ["acp", "--sandbox"],
+        "C:\\Windows",
+      ),
+      {
+        command: "C:\\Windows\\System32\\cmd.exe",
+        arguments: [
+          "/d",
+          "/c",
+          "C:\\Users\\alice\\AppData\\Local\\Programs\\Antigravity\\bin\\agy.cmd",
+          "acp",
+          "--sandbox",
+        ],
+      },
+    );
+    assert.deepEqual(
+      resolveWindowsSpawnCommand(
+        "C:\\Users\\alice\\.local\\bin\\agy.exe",
+        ["--version"],
+        "C:\\Windows",
+      ),
+      {
+        command: "C:\\Users\\alice\\.local\\bin\\agy.exe",
+        arguments: ["--version"],
+      },
+    );
+  });
+
+  it("parses Windows registry proxy settings and preserves localhost in NO_PROXY", function () {
+    const disabled = parseWindowsRegProxy(`
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x0
+    ProxyServer    REG_SZ    127.0.0.1:7890
+`);
+    assert.deepEqual(disabled, {});
+
+    const single = parseWindowsRegProxy(`
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    127.0.0.1:7890
+    ProxyOverride    REG_SZ    localhost;127.*;*.corp.local;<local>
+`);
+    assert.equal(single.HTTP_PROXY, "http://127.0.0.1:7890");
+    assert.equal(single.HTTPS_PROXY, "http://127.0.0.1:7890");
+    assert.include(single.NO_PROXY, "127.0.0.1");
+    assert.include(single.NO_PROXY, "*.corp.local");
+    assert.notInclude(single.NO_PROXY, "<local>");
+
+    const multi = parseWindowsRegProxy(`
+HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings
+    ProxyEnable    REG_DWORD    0x1
+    ProxyServer    REG_SZ    http=127.0.0.1:7890;https=127.0.0.1:7891;socks=127.0.0.1:7892
+`);
+    assert.equal(multi.HTTP_PROXY, "http://127.0.0.1:7890");
+    assert.equal(multi.HTTPS_PROXY, "http://127.0.0.1:7891");
+    assert.equal(multi.ALL_PROXY, "socks5://127.0.0.1:7892");
+    assert.include(multi.NO_PROXY, "127.0.0.1");
   });
 });

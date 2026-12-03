@@ -10,6 +10,7 @@ import {
   detectHostPlatform,
   getEnvVar,
   getUserHomeDirectory,
+  getWindowsSystemBinaryPath,
   runProcessCapture,
 } from "./AntigravitySubprocess";
 
@@ -27,6 +28,31 @@ export interface BinaryProbeDependencies {
   onPartialSnapshot?: (partial: AntigravityEnvironmentSnapshot) => void;
 }
 
+export function selectBestWindowsExecutable(
+  candidates: readonly string[],
+): string | null {
+  const rank = (filePath: string): number => {
+    const lower = filePath.toLowerCase();
+    if (lower.endsWith(".exe")) return 0;
+    if (lower.endsWith(".com")) return 1;
+    if (lower.endsWith(".cmd") || lower.endsWith(".bat")) return 2;
+    return 3;
+  };
+  let best: string | null = null;
+  let bestRank = Number.POSITIVE_INFINITY;
+  for (const raw of candidates) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const currentRank = rank(trimmed);
+    if (currentRank < bestRank) {
+      best = trimmed;
+      bestRank = currentRank;
+      if (bestRank === 0) break;
+    }
+  }
+  return best;
+}
+
 export function getDefaultCandidatePaths(
   platform: AntigravityPlatform,
   homeDir: string,
@@ -41,6 +67,12 @@ export function getDefaultCandidatePaths(
     if (localAppData) {
       candidates.push(`${localAppData}\\Programs\\antigravity\\agy.exe`);
       candidates.push(`${localAppData}\\antigravity\\bin\\agy.exe`);
+      candidates.push(`${localAppData}\\Programs\\Antigravity\\bin\\agy.exe`);
+      candidates.push(`${localAppData}\\Programs\\Antigravity\\bin\\agy.cmd`);
+      candidates.push(`${localAppData}\\Programs\\antigravity\\agy.cmd`);
+    }
+    if (homeDir) {
+      candidates.push(`${homeDir}\\.local\\bin\\agy.cmd`);
     }
   } else {
     if (homeDir) {
@@ -165,7 +197,11 @@ export async function findAntigravityBinary(
   if (!useShellLookup) {
     // Check the inherited PATH without launching a login shell on the fast path.
     const windows = platform === "windows";
-    for (const entry of getEnvVar("PATH").split(windows ? ";" : ":")) {
+    const inheritedPath = windows
+      ? getEnvVar("Path") || getEnvVar("PATH")
+      : getEnvVar("PATH");
+    let windowsCmdFallback: string | null = null;
+    for (const entry of inheritedPath.split(windows ? ";" : ":")) {
       const dir = entry
         .trim()
         .replace(/^"|"$/g, "")
@@ -173,8 +209,14 @@ export async function findAntigravityBinary(
       if (!dir) continue;
       const candidate = windows ? `${dir}\\agy.exe` : `${dir}/agy`;
       if (await exists(candidate)) return candidate;
+      if (windows && !windowsCmdFallback) {
+        const cmdCandidate = `${dir}\\agy.cmd`;
+        if (await exists(cmdCandidate)) {
+          windowsCmdFallback = cmdCandidate;
+        }
+      }
     }
-    return null;
+    return windowsCmdFallback;
   }
 
   const spawner = deps.spawner ?? defaultProcessSpawner;
@@ -183,7 +225,7 @@ export async function findAntigravityBinary(
       platform === "windows"
         ? await runProcessCapture(
             {
-              command: "C:\\Windows\\System32\\where.exe",
+              command: getWindowsSystemBinaryPath("System32\\where.exe"),
               arguments: ["agy"],
               timeoutMs: 4000,
             },
@@ -198,7 +240,11 @@ export async function findAntigravityBinary(
             spawner,
           );
     if (result.exitCode === 0) {
-      const found = result.stdout.trim().split(/\r?\n/)[0]?.trim();
+      const lines = result.stdout.trim().split(/\r?\n/);
+      const found =
+        platform === "windows"
+          ? selectBestWindowsExecutable(lines)
+          : lines[0]?.trim() || null;
       if (found) return found;
     }
   } catch {

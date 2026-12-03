@@ -197,19 +197,27 @@ describe("AntigravityService environment cache", function () {
     const service = getAntigravityService();
     const firstCheck = service.ensureEnvironmentChecked();
     const attributes = new Map<string, string>();
+    const tabDotAttributes = new Map<string, string>();
     const badge = {
       textContent: "",
       setAttribute: (key: string, value: string) => attributes.set(key, value),
       removeAttribute: (key: string) => attributes.delete(key),
     };
-    const panel = { hidden: true };
+    const tabDot = {
+      setAttribute: (key: string, value: string) =>
+        tabDotAttributes.set(key, value),
+    };
+    const outerSection = { hidden: true };
+    const panel = { hidden: false };
     let notifyVisibility = () => {};
     let disconnected = false;
     const win = Object.assign(new EventTarget(), {
       document: {
         getElementById: (id: string) => {
-          if (id === "pref-section-antigravity") return panel;
+          if (id === "pref-section-external-agents") return outerSection;
+          if (id === "pref-external-agent-panel-antigravity") return panel;
           if (id === "pref-antigravity-status-badge") return badge;
+          if (id === "pref-external-agent-dot-antigravity") return tabDot;
           return null;
         },
       },
@@ -227,11 +235,13 @@ describe("AntigravityService environment cache", function () {
     try {
       await registerAntigravityPrefsScripts(win as unknown as Window);
       assert.equal(attributes.get("data-status"), "checking");
-      panel.hidden = false;
+      assert.equal(tabDotAttributes.get("data-status"), "checking");
+      outerSection.hidden = false;
       notifyVisibility();
       finishModels.resolve();
       await firstCheck;
       assert.equal(attributes.get("data-status"), "ready");
+      assert.equal(tabDotAttributes.get("data-status"), "ready");
       assert.deepEqual(
         commands.map(({ args }) => args),
         [["--version"], ["models"]],

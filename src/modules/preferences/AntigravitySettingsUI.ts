@@ -26,6 +26,7 @@ function renderStatus(
   snapshot: AntigravityEnvironmentSnapshot,
 ): void {
   const hero = doc.getElementById("pref-antigravity-hero");
+  const tabDot = doc.getElementById("pref-external-agent-dot-antigravity");
   const badge = doc.getElementById("pref-antigravity-status-badge");
   const detail = doc.getElementById("pref-antigravity-status-detail");
   const metaStrip = doc.getElementById("pref-antigravity-meta-strip");
@@ -54,6 +55,9 @@ function renderStatus(
 
   if (hero) {
     hero.setAttribute("data-status", snapshot.status);
+  }
+  if (tabDot) {
+    tabDot.setAttribute("data-status", snapshot.status);
   }
 
   if (badge) {
@@ -200,12 +204,32 @@ export async function registerAntigravityPrefsScripts(
   ) as HTMLButtonElement | null;
   const logDrawer = doc.getElementById("pref-antigravity-log-drawer");
   const logBox = doc.getElementById("pref-antigravity-log-output");
-  const antigravityPanel = doc.getElementById("pref-section-antigravity");
+  const externalAgentsSection = doc.getElementById(
+    "pref-section-external-agents",
+  );
+  const antigravityPanel =
+    doc.getElementById("pref-external-agent-panel-antigravity") ??
+    doc.getElementById("pref-section-antigravity");
+  const isAntigravityVisible = (): boolean => {
+    const outerVisible =
+      !externalAgentsSection || !externalAgentsSection.hidden;
+    const innerVisible = Boolean(antigravityPanel && !antigravityPanel.hidden);
+    return outerVisible && innerVisible;
+  };
   const ensureCheckedWhenVisible = (): void => {
-    if (antigravityPanel && !antigravityPanel.hidden) {
-      void service.ensureEnvironmentChecked().catch((error) => {
-        ztoolkit.log("[Antigravity] Settings environment check failed:", error);
-      });
+    if (isAntigravityVisible()) {
+      renderStatus(doc, service.getSnapshot());
+      void service
+        .ensureEnvironmentChecked()
+        .then((snap) => {
+          renderStatus(doc, snap);
+        })
+        .catch((error) => {
+          ztoolkit.log(
+            "[Antigravity] Settings environment check failed:",
+            error,
+          );
+        });
     }
   };
 
@@ -406,10 +430,20 @@ export async function registerAntigravityPrefsScripts(
       win as unknown as { MutationObserver?: typeof MutationObserver }
     ).MutationObserver;
     const visibilityObserver =
-      antigravityPanel && Observer
+      (externalAgentsSection || antigravityPanel) && Observer
         ? new Observer(ensureCheckedWhenVisible)
         : null;
-    if (antigravityPanel && visibilityObserver) {
+    if (externalAgentsSection && visibilityObserver) {
+      visibilityObserver.observe(externalAgentsSection, {
+        attributes: true,
+        attributeFilter: ["hidden"],
+      });
+    }
+    if (
+      antigravityPanel &&
+      antigravityPanel !== externalAgentsSection &&
+      visibilityObserver
+    ) {
       visibilityObserver.observe(antigravityPanel, {
         attributes: true,
         attributeFilter: ["hidden"],

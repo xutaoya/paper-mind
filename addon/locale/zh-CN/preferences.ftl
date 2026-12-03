@@ -270,6 +270,12 @@ pref-embedding-unavailable-ollama = Ollama 已运行但未安装 Embedding 模�
 pref-embedding-unavailable-none = 无可用 Embedding 服务，请在设置中配置 Gemini 或 OpenAI API Key
 
 
+pref-nav-external-agents = 外部 Agent
+
+pref-external-agents-desc = 连接本机官方 CLI Agent（如 Antigravity，后续可扩展 Codex 等），在独立沙箱中通过本地 127.0.0.1 MCP 工具访问当前文献库。
+
+pref-external-agents-tabs-aria = 外部 Agent 切换
+
 pref-nav-antigravity = Antigravity
 
 pref-antigravity-desc = 通过官方 Antigravity CLI（ACP 协议）在独立沙箱中运行外部 Agent，并经由本地 127.0.0.1 MCP 工具访问当前文献库。
