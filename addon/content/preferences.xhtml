@@ -842,6 +842,33 @@
               aria-hidden="true"
             ></html:span>
           </html:button>
+          <html:button
+            type="button"
+            id="pref-external-agent-tab-codex"
+            class="paperchat-external-agent-tab"
+            role="tab"
+            aria-selected="false"
+            aria-controls="pref-external-agent-panel-codex"
+            data-external-agent="codex"
+          >
+            <html:img
+              class="paperchat-external-agent-tab-icon"
+              src="chrome://__addonRef__/content/icons/codex.svg"
+              width="15"
+              height="15"
+              alt=""
+            />
+            <html:span
+              class="paperchat-external-agent-tab-label"
+              data-l10n-id="pref-nav-codex"
+            ></html:span>
+            <html:span
+              id="pref-external-agent-dot-codex"
+              class="paperchat-external-agent-tab-dot"
+              data-status="checking"
+              aria-hidden="true"
+            ></html:span>
+          </html:button>
         </html:div>
 
         <!-- Sub-panel: Antigravity -->
@@ -1140,6 +1167,331 @@
           <html:p
             class="paperchat-antigravity-footnote"
             data-l10n-id="pref-antigravity-footnote"
+          ></html:p>
+        </html:div>
+
+        <!-- Sub-panel: Codex -->
+        <html:div
+          id="pref-external-agent-panel-codex"
+          class="paperchat-external-agent-panel"
+          role="tabpanel"
+          aria-labelledby="pref-external-agent-tab-codex"
+          data-external-agent="codex"
+          hidden="true"
+        >
+          <!-- Hero Status Card -->
+          <html:div
+            id="pref-codex-hero"
+            class="paperchat-antigravity-hero"
+            data-status="checking"
+          >
+            <html:div class="paperchat-antigravity-hero-head">
+              <html:div class="paperchat-antigravity-hero-brand">
+                <html:div
+                  class="paperchat-antigravity-brand-tile"
+                  aria-hidden="true"
+                >
+                  <html:img
+                    class="paperchat-antigravity-brand-icon"
+                    src="chrome://__addonRef__/content/icons/codex.svg"
+                    width="22"
+                    height="22"
+                    alt=""
+                  />
+                </html:div>
+                <html:div class="paperchat-antigravity-hero-identity">
+                  <html:div class="paperchat-antigravity-hero-title-row">
+                    <html:span class="paperchat-antigravity-hero-title"
+                      >OpenAI Codex CLI</html:span
+                    >
+                    <html:span
+                      id="pref-codex-status-badge"
+                      class="paperchat-antigravity-status-badge"
+                      data-status="checking"
+                      data-l10n-id="pref-antigravity-status-checking"
+                    ></html:span>
+                  </html:div>
+                  <html:p
+                    id="pref-codex-status-detail"
+                    class="paperchat-antigravity-hero-subtitle"
+                    data-l10n-id="pref-codex-status-detail-checking"
+                  ></html:p>
+                </html:div>
+              </html:div>
+
+              <html:div class="paperchat-antigravity-hero-actions">
+                <html:button
+                  id="pref-codex-install-btn"
+                  type="button"
+                  class="paperchat-antigravity-btn paperchat-antigravity-btn--primary"
+                  data-l10n-id="pref-antigravity-install"
+                  hidden="true"
+                ></html:button>
+                <html:button
+                  id="pref-codex-login-btn"
+                  type="button"
+                  class="paperchat-antigravity-btn paperchat-antigravity-btn--primary"
+                  data-l10n-id="pref-codex-login"
+                  hidden="true"
+                ></html:button>
+                <html:button
+                  id="pref-codex-update-btn"
+                  type="button"
+                  class="paperchat-antigravity-btn"
+                  data-l10n-id="pref-antigravity-update"
+                  hidden="true"
+                ></html:button>
+                <html:button
+                  id="pref-codex-recheck-btn"
+                  type="button"
+                  class="paperchat-antigravity-btn"
+                  data-l10n-id="pref-antigravity-recheck"
+                ></html:button>
+              </html:div>
+            </html:div>
+
+            <!-- Detected Environment Metadata Strip -->
+            <html:div
+              id="pref-codex-meta-strip"
+              class="paperchat-antigravity-meta-strip"
+              hidden="true"
+            >
+              <html:div
+                class="paperchat-antigravity-meta-item paperchat-antigravity-meta-item--path"
+              >
+                <html:span
+                  class="paperchat-antigravity-meta-label"
+                  data-l10n-id="pref-antigravity-meta-path"
+                ></html:span>
+                <html:code
+                  id="pref-codex-detected-path"
+                  class="paperchat-antigravity-meta-value paperchat-antigravity-path"
+                ></html:code>
+              </html:div>
+              <html:div class="paperchat-antigravity-meta-item">
+                <html:span
+                  class="paperchat-antigravity-meta-label"
+                  data-l10n-id="pref-antigravity-meta-models"
+                ></html:span>
+                <html:span
+                  id="pref-codex-model-count"
+                  class="paperchat-antigravity-meta-value paperchat-antigravity-meta-mono"
+                  >—</html:span
+                >
+              </html:div>
+              <html:div class="paperchat-antigravity-meta-item">
+                <html:span
+                  class="paperchat-antigravity-meta-label"
+                  data-l10n-id="pref-antigravity-meta-protocol"
+                ></html:span>
+                <html:span
+                  class="paperchat-antigravity-meta-value paperchat-antigravity-meta-mono"
+                  >App Server · Local MCP</html:span
+                >
+              </html:div>
+            </html:div>
+
+            <!-- Official Install Command -->
+            <html:div
+              id="pref-codex-install-box"
+              class="paperchat-antigravity-cmd-bar"
+              hidden="true"
+            >
+              <html:span
+                class="paperchat-antigravity-cmd-prompt"
+                aria-hidden="true"
+                >$</html:span
+              >
+              <html:code
+                id="pref-codex-install-cmd"
+                class="paperchat-antigravity-cmd"
+              ></html:code>
+              <html:button
+                id="pref-codex-copy-cmd-btn"
+                type="button"
+                class="paperchat-antigravity-btn paperchat-antigravity-btn--compact"
+                data-l10n-id="pref-antigravity-copy-short"
+              ></html:button>
+            </html:div>
+
+            <!-- Live Installer / CLI Output Log Drawer -->
+            <html:div
+              id="pref-codex-log-drawer"
+              class="paperchat-antigravity-log-drawer"
+              hidden="true"
+            >
+              <html:div class="paperchat-antigravity-log-header">
+                <html:span
+                  class="paperchat-antigravity-log-title"
+                  data-l10n-id="pref-antigravity-logs"
+                ></html:span>
+                <html:button
+                  id="pref-codex-clear-log-btn"
+                  type="button"
+                  class="paperchat-antigravity-btn paperchat-antigravity-btn--ghost"
+                  data-l10n-id="pref-antigravity-clear-logs"
+                ></html:button>
+              </html:div>
+              <html:pre
+                id="pref-codex-log-output"
+                class="paperchat-antigravity-log"
+              ></html:pre>
+            </html:div>
+          </html:div>
+
+          <!-- Runtime & Model Settings Group -->
+          <html:div class="paperchat-antigravity-group">
+            <html:h3
+              class="paperchat-antigravity-group-title"
+              data-l10n-id="pref-antigravity-section-runtime"
+            ></html:h3>
+
+            <html:div class="paperchat-antigravity-card">
+              <html:div
+                class="paperchat-prefs-setting paperchat-antigravity-row"
+              >
+                <html:div class="paperchat-prefs-setting-copy">
+                  <html:label
+                    for="pref-codex-model-select"
+                    class="paperchat-prefs-setting-label"
+                    data-l10n-id="pref-antigravity-default-model"
+                  ></html:label>
+                  <html:p
+                    class="paperchat-prefs-description"
+                    data-l10n-id="pref-codex-default-model-desc"
+                  ></html:p>
+                </html:div>
+                <menulist
+                  id="pref-codex-model-select"
+                  class="paperchat-antigravity-model-select"
+                >
+                  <menupopup id="pref-codex-model-popup"></menupopup>
+                </menulist>
+              </html:div>
+
+              <html:div
+                class="paperchat-prefs-setting paperchat-antigravity-row"
+              >
+                <html:div class="paperchat-prefs-setting-copy">
+                  <html:label
+                    for="pref-codex-effort-select"
+                    class="paperchat-prefs-setting-label"
+                    data-l10n-id="pref-codex-reasoning-effort"
+                  ></html:label>
+                  <html:p
+                    class="paperchat-prefs-description"
+                    data-l10n-id="pref-codex-reasoning-effort-desc"
+                  ></html:p>
+                </html:div>
+                <menulist
+                  id="pref-codex-effort-select"
+                  class="paperchat-antigravity-model-select"
+                >
+                  <menupopup id="pref-codex-effort-popup"></menupopup>
+                </menulist>
+              </html:div>
+
+              <html:div
+                class="paperchat-prefs-setting paperchat-antigravity-row paperchat-antigravity-row--toggle"
+              >
+                <html:div class="paperchat-prefs-setting-copy">
+                  <html:div class="paperchat-antigravity-label-with-tag">
+                    <html:label
+                      for="pref-codex-sandbox"
+                      class="paperchat-prefs-setting-label"
+                      data-l10n-id="pref-codex-sandbox"
+                    ></html:label>
+                    <html:span
+                      class="paperchat-antigravity-pill-tag"
+                      data-l10n-id="pref-antigravity-recommended"
+                    ></html:span>
+                  </html:div>
+                  <html:p
+                    class="paperchat-prefs-description"
+                    data-l10n-id="pref-codex-sandbox-desc"
+                  ></html:p>
+                </html:div>
+                <checkbox
+                  id="pref-codex-sandbox"
+                  native="true"
+                  class="paperchat-antigravity-checkbox"
+                />
+              </html:div>
+
+              <html:div
+                class="paperchat-prefs-setting paperchat-antigravity-row paperchat-antigravity-row--toggle"
+              >
+                <html:div class="paperchat-prefs-setting-copy">
+                  <html:div class="paperchat-antigravity-label-with-tag">
+                    <html:label
+                      for="pref-codex-enable-mcp"
+                      class="paperchat-prefs-setting-label"
+                      data-l10n-id="pref-antigravity-enable-mcp"
+                    ></html:label>
+                    <html:span
+                      class="paperchat-antigravity-pill-tag"
+                      data-l10n-id="pref-antigravity-recommended"
+                    ></html:span>
+                  </html:div>
+                  <html:p
+                    class="paperchat-prefs-description"
+                    data-l10n-id="pref-codex-enable-mcp-desc"
+                  ></html:p>
+                </html:div>
+                <checkbox
+                  id="pref-codex-enable-mcp"
+                  native="true"
+                  class="paperchat-antigravity-checkbox"
+                />
+              </html:div>
+            </html:div>
+          </html:div>
+
+          <!-- Collapsible Advanced Settings -->
+          <html:details
+            id="pref-codex-advanced"
+            class="paperchat-antigravity-advanced"
+          >
+            <html:summary
+              class="paperchat-antigravity-advanced-summary"
+              data-l10n-id="pref-advanced-options"
+            ></html:summary>
+            <html:div class="paperchat-antigravity-advanced-body">
+              <html:div class="paperchat-prefs-setting">
+                <html:label
+                  for="pref-codex-binary-path"
+                  class="paperchat-prefs-setting-label"
+                  data-l10n-id="pref-codex-binary-path"
+                ></html:label>
+                <html:p
+                  class="paperchat-prefs-description"
+                  data-l10n-id="pref-codex-binary-path-desc"
+                ></html:p>
+                <html:div
+                  class="paperchat-prefs-control-row paperchat-antigravity-path-row"
+                >
+                  <html:input
+                    id="pref-codex-binary-path"
+                    class="paperchat-antigravity-path-input"
+                    type="text"
+                    placeholder="/opt/homebrew/bin/codex"
+                  ></html:input>
+                  <html:button
+                    id="pref-codex-clear-path-btn"
+                    type="button"
+                    class="paperchat-antigravity-btn"
+                    data-l10n-id="pref-antigravity-clear-path"
+                    hidden="true"
+                  ></html:button>
+                </html:div>
+              </html:div>
+            </html:div>
+          </html:details>
+
+          <!-- Privacy & Architecture Footnote -->
+          <html:p
+            class="paperchat-antigravity-footnote"
+            data-l10n-id="pref-codex-footnote"
           ></html:p>
         </html:div>
       </html:section>

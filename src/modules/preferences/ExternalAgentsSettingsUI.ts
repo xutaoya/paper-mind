@@ -1,6 +1,7 @@
 import { registerAntigravityPrefsScripts } from "./AntigravitySettingsUI";
+import { registerCodexPrefsScripts } from "./CodexSettingsUI";
 
-export const EXTERNAL_AGENT_IDS = ["antigravity"] as const;
+export const EXTERNAL_AGENT_IDS = ["antigravity", "codex"] as const;
 
 export type ExternalAgentId = (typeof EXTERNAL_AGENT_IDS)[number];
 
@@ -86,9 +87,10 @@ export async function registerExternalAgentsPrefsScripts(
 
   if (
     tabList &&
-    !(doc as unknown as Record<symbol, boolean>)[EXTERNAL_AGENTS_BOUND]
+    !(tabList as unknown as Record<symbol, boolean>)[EXTERNAL_AGENTS_BOUND]
   ) {
-    (doc as unknown as Record<symbol, boolean>)[EXTERNAL_AGENTS_BOUND] = true;
+    (tabList as unknown as Record<symbol, boolean>)[EXTERNAL_AGENTS_BOUND] =
+      true;
     tabList.addEventListener("click", (event) => {
       const target = (event.target as HTMLElement | null)?.closest(
         "[data-external-agent]",
@@ -110,6 +112,7 @@ export async function registerExternalAgentsPrefsScripts(
     getStoredExternalAgent(doc) ?? DEFAULT_EXTERNAL_AGENT,
   );
 
-  // Register individual external agent UI modules here as new CLI engines (e.g. Codex) are added.
+  // Register individual external agent UI modules here as new CLI engines are added.
   await registerAntigravityPrefsScripts(win);
+  await registerCodexPrefsScripts(win);
 }

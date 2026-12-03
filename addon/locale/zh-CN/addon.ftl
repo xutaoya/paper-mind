@@ -851,3 +851,31 @@ paperchat-chat-antigravity-permission-allow = 允许
 paperchat-chat-antigravity-permission-deny = 拒绝
 
 paperchat-chat-antigravity-not-ready = Antigravity 尚未就绪，请先完成安装和登录。
+
+paperchat-chat-codex-mode = Codex 模式
+
+paperchat-chat-codex-toggle-title = 切换 OpenAI Codex 外部 Agent 模式
+
+paperchat-chat-codex-setup-title = 配置 Codex 模式
+
+paperchat-chat-codex-setup-desc-not-installed = 未检测到官方 OpenAI Codex CLI（codex）。可一键通过 npm 安装，或复制命令在终端手动安装。
+
+paperchat-chat-codex-setup-desc-need-login = 已检测到 Codex CLI（{ $version }），请先登录你的 OpenAI / ChatGPT 账号以启用 Codex 模式。
+
+paperchat-chat-codex-setup-desc-error = Codex 环境检测失败：{ $error }
+
+paperchat-chat-codex-install-btn = 下载并安装 Codex CLI
+
+paperchat-chat-codex-install-confirm = 将运行官方命令安装 OpenAI Codex CLI（{ $command }）。是否继续？
+
+paperchat-chat-codex-login-btn = 登录 OpenAI 账号
+
+paperchat-chat-codex-refresh-models = 刷新 Codex 模型
+
+paperchat-chat-codex-permission-title = Codex 权限请求
+
+paperchat-chat-codex-not-ready = Codex 尚未就绪，请先完成安装和登录。
+
+paperchat-chat-codex-reasoning-effort = 思考等级
+
+paperchat-chat-codex-reasoning-effort-default = 默认

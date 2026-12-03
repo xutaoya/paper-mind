@@ -90,3 +90,7 @@ export function openExternalAgentSettings(
 export function openAntigravitySettings(): void {
   openExternalAgentSettings("antigravity");
 }
+
+export function openCodexSettings(): void {
+  openExternalAgentSettings("codex");
+}

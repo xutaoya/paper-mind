@@ -14,6 +14,7 @@ describe("preferences section navigation", function () {
     assert.include(markup, 'data-pref-section="external-agents"');
     assert.include(markup, 'id="pref-external-agents-tabs"');
     assert.include(markup, 'data-external-agent="antigravity"');
+    assert.include(markup, 'data-external-agent="codex"');
     assert.include(markup, 'data-pref-section="pdf"');
     assert.include(markup, 'data-pref-section="web-search"');
     assert.include(markup, 'data-pref-section="ui"');
@@ -24,6 +25,18 @@ describe("preferences section navigation", function () {
       markup,
       'href="chrome://__addonRef__/content/paperchat-preferences.css"',
     );
+
+    for (const locale of ["zh-CN", "en-US"]) {
+      const ftl = readFileSync(
+        new URL(`../addon/locale/${locale}/preferences.ftl`, import.meta.url),
+        "utf8",
+      );
+      assert.match(
+        ftl,
+        /pref-external-agents-tabs-aria\s*=\s*\r?\n\s+\.aria-label\s*=/,
+        `${locale} pref-external-agents-tabs-aria must use .aria-label attribute so Fluent does not wipe child tabs`,
+      );
+    }
   });
 
   it("binds section navigation only once", function () {

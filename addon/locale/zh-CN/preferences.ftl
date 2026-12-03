@@ -272,11 +272,14 @@ pref-embedding-unavailable-none = 无可用 Embedding 服务，请在设置中�
 
 pref-nav-external-agents = 外部 Agent
 
-pref-external-agents-desc = 连接本机官方 CLI Agent（如 Antigravity，后续可扩展 Codex 等），在独立沙箱中通过本地 127.0.0.1 MCP 工具访问当前文献库。
+pref-external-agents-desc = 连接本机官方 CLI Agent，在独立沙箱中通过本地 127.0.0.1 MCP 工具访问当前文献库。
 
-pref-external-agents-tabs-aria = 外部 Agent 切换
+pref-external-agents-tabs-aria =
+    .aria-label = 外部 Agent 切换
 
 pref-nav-antigravity = Antigravity
+
+pref-nav-codex = Codex
 
 pref-antigravity-desc = 通过官方 Antigravity CLI（ACP 协议）在独立沙箱中运行外部 Agent，并经由本地 127.0.0.1 MCP 工具访问当前文献库。
 
@@ -322,7 +325,17 @@ pref-antigravity-login = 登录 Google 账号
 
 pref-antigravity-update = 检查更新
 
+pref-antigravity-updating = 检查更新中…
+
+pref-antigravity-update-already-latest = 已是最新版本（{ $version }）。
+
+pref-antigravity-update-success = 已更新至最新版本（{ $version }）。
+
+pref-antigravity-update-failed = 检查更新失败：{ $error }
+
 pref-antigravity-recheck = 重新检测
+
+pref-antigravity-rechecking = 检测中…
 
 pref-antigravity-copy-cmd = 复制官方命令
 
@@ -357,3 +370,33 @@ pref-antigravity-enable-mcp-desc = 仅在 127.0.0.1 启动带随机令牌的本�
 pref-antigravity-logs = 安装与操作日志
 
 pref-antigravity-footnote = 仅调用本机官方 Antigravity CLI（ACP 协议），插件绝不读取、存储或代理你的 OAuth 凭证。
+
+pref-codex-status-detail-ready = 官方 codex { $version } 已就绪，可直接在聊天输入框上方开启 Codex 模式。
+
+pref-codex-status-detail-need-login = 已检测到 codex { $version }，完成 OpenAI / ChatGPT 账号登录后即可开始对话。
+
+pref-codex-status-detail-not-installed = 未在本地检测到 codex CLI，可点击一键安装或复制下方官方命令在终端执行。
+
+pref-codex-status-detail-checking = 正在检测本地 Codex CLI 与可用模型列表…
+
+pref-codex-login = 登录 OpenAI 账号
+
+pref-codex-default-model-desc = Codex 模式下默认选用的模型，也可随时在聊天框左下角切换。
+
+pref-codex-reasoning-effort = 思考等级
+
+pref-codex-reasoning-effort-desc = 控制 Codex 模型的推理深度（如 Low / Medium / High / XHigh / Max / Ultra），也可在聊天框模型下拉中快捷切换。
+
+pref-codex-reasoning-effort-default = 跟随 CLI 默认
+
+pref-codex-sandbox = 启用终端沙箱（workspace-write）
+
+pref-codex-sandbox-desc = 限制终端与文件写入范围在独立会话工作目录内，防止意外改动其他系统文件。
+
+pref-codex-enable-mcp-desc = 仅在 127.0.0.1 启动带随机令牌的本地 MCP 服务，让 Codex 读取当前论文、检索文献库与创建笔记。
+
+pref-codex-binary-path = codex 可执行文件路径（可选）
+
+pref-codex-binary-path-desc = 留空则自动探测 Homebrew、~/.local/bin 与 npm 全局安装路径。
+
+pref-codex-footnote = 仅调用本机官方 Codex CLI（App Server 协议），插件绝不读取、存储或代理你的 OpenAI 凭证。

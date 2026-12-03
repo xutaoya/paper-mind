@@ -1,5 +1,9 @@
 import { clearPref, getPref, setPref } from "../../utils/prefs";
 import { getString } from "../../utils/locale";
+import {
+  createAbortController,
+  type ManagedAbortController,
+} from "../../utils/abort";
 import type { ImageAttachment } from "../../types/chat";
 import type {
   AntigravityEnvironmentSnapshot,
@@ -224,7 +228,7 @@ class AntigravityService {
     string,
     { used: number; size: number }
   >();
-  private activeInstallAbort: AbortController | null = null;
+  private activeInstallAbort: ManagedAbortController | null = null;
   private refreshPromise: Promise<AntigravityEnvironmentSnapshot> | null = null;
   private refreshCustomBinaryPath = "";
   private fastVerifyPromise: Promise<AntigravityEnvironmentSnapshot> | null =
@@ -234,7 +238,8 @@ class AntigravityService {
   getEngineMode(): ChatEngineMode {
     try {
       const value = String(getPref("chatEngineMode") || "api");
-      return value === "antigravity" ? "antigravity" : "api";
+      if (value === "antigravity" || value === "codex") return value;
+      return "api";
     } catch {
       return "api";
     }
@@ -252,12 +257,16 @@ class AntigravityService {
       // Ignore pref write failures in tests.
     }
     if (previous !== mode) {
-      for (const listener of this.modeListeners) {
-        try {
-          listener(mode);
-        } catch {
-          // Ignore listener errors.
-        }
+      this.notifyModeListeners(mode);
+    }
+  }
+
+  notifyModeListeners(mode: ChatEngineMode): void {
+    for (const listener of this.modeListeners) {
+      try {
+        listener(mode);
+      } catch {
+        // Ignore listener errors.
       }
     }
   }
@@ -411,7 +420,7 @@ class AntigravityService {
     errorMessage?: string;
   }> {
     this.cancelActiveSetupOperation();
-    const controller = new AbortController();
+    const controller = createAbortController();
     this.activeInstallAbort = controller;
     try {
       const result = await installOfficialAntigravityCli({
@@ -444,7 +453,7 @@ class AntigravityService {
       };
     }
     this.cancelActiveSetupOperation();
-    const controller = new AbortController();
+    const controller = createAbortController();
     this.activeInstallAbort = controller;
     try {
       const result = await loginOfficialAntigravityCli({
@@ -472,9 +481,13 @@ class AntigravityService {
   async updateCli(onLog?: (line: string) => void): Promise<{
     success: boolean;
     snapshot: AntigravityEnvironmentSnapshot;
+    alreadyLatest?: boolean;
+    previousVersion?: string | null;
     errorMessage?: string;
   }> {
-    const env = await this.ensureEnvironmentChecked();
+    const env = this.snapshot.binaryPath
+      ? this.snapshot
+      : await this.ensureEnvironmentChecked();
     if (!env.binaryPath) {
       return {
         success: false,
@@ -483,11 +496,12 @@ class AntigravityService {
       };
     }
     this.cancelActiveSetupOperation();
-    const controller = new AbortController();
+    const controller = createAbortController();
     this.activeInstallAbort = controller;
     try {
       const result = await updateOfficialAntigravityCli({
         binaryPath: env.binaryPath,
+        currentSnapshot: env,
         onLog,
         abortSignal: controller.signal,
       });

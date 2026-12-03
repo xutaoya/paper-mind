@@ -269,6 +269,12 @@ export function createAntigravityComposerSection(
 }
 
 export function showAntigravitySetupCard(container: HTMLElement): void {
+  const codexCard = container.querySelector(
+    "#chat-codex-setup-card",
+  ) as HTMLElement | null;
+  if (codexCard) {
+    codexCard.style.display = "none";
+  }
   const card = container.querySelector(
     "#chat-antigravity-setup-card",
   ) as HTMLElement | null;
@@ -374,10 +380,10 @@ export function bindAntigravityComposerUI(
     } else {
       if (toggleIcon) {
         toggleIcon.style.opacity = hoveringToggle
-          ? "0.74"
+          ? "0.78"
           : isDark
-            ? "0.42"
-            : "0.38";
+            ? "0.5"
+            : "0.48";
         toggleIcon.style.filter = hoveringToggle
           ? "grayscale(0.35)"
           : isDark

@@ -42,6 +42,12 @@ declare namespace _ZoteroTypes {
       "antigravityModel": string;
       "antigravitySandbox": boolean;
       "antigravityEnableZoteroMcp": boolean;
+      "codexBinaryPath": string;
+      "codexCachedEnv": string;
+      "codexModel": string;
+      "codexReasoningEffort": string;
+      "codexSandbox": boolean;
+      "codexEnableZoteroMcp": boolean;
     };
   }
 }

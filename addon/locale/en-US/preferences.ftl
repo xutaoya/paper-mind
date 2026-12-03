@@ -272,11 +272,14 @@ pref-embedding-unavailable-none = No embedding service available. Configure Gemi
 
 pref-nav-external-agents = External Agents
 
-pref-external-agents-desc = Connect local official CLI agents (such as Antigravity, with room for Codex and others) running in an isolated sandbox with local 127.0.0.1 MCP access to your Zotero library.
+pref-external-agents-desc = Connect local official CLI agents in an isolated sandbox with local 127.0.0.1 MCP access to your Zotero library.
 
-pref-external-agents-tabs-aria = External agent switcher
+pref-external-agents-tabs-aria =
+    .aria-label = External agent switcher
 
 pref-nav-antigravity = Antigravity
+
+pref-nav-codex = Codex
 
 pref-antigravity-desc = Run the official Antigravity CLI via ACP in an isolated sandbox, connected to your Zotero library through a local 127.0.0.1 MCP server.
 
@@ -322,7 +325,17 @@ pref-antigravity-login = Sign in with Google
 
 pref-antigravity-update = Check Updates
 
+pref-antigravity-updating = Checking…
+
+pref-antigravity-update-already-latest = Already on the latest version ({ $version }).
+
+pref-antigravity-update-success = Updated to the latest version ({ $version }).
+
+pref-antigravity-update-failed = Update check failed: { $error }
+
 pref-antigravity-recheck = Re-check
+
+pref-antigravity-rechecking = Checking…
 
 pref-antigravity-copy-cmd = Copy Official Command
 
@@ -357,3 +370,33 @@ pref-antigravity-enable-mcp-desc = Starts a loopback-only (127.0.0.1) MCP server
 pref-antigravity-logs = Installer & CLI Logs
 
 pref-antigravity-footnote = Runs only your local official Antigravity CLI via ACP. PaperMind never reads, stores, or proxies OAuth credentials.
+
+pref-codex-status-detail-ready = Official codex { $version } is ready. Enable Codex directly from the chat composer bar.
+
+pref-codex-status-detail-need-login = Detected codex { $version }. Sign in with your OpenAI / ChatGPT account to start chatting.
+
+pref-codex-status-detail-not-installed = Local codex CLI not detected. Install with one click or copy the official command below.
+
+pref-codex-status-detail-checking = Checking local Codex CLI and available models…
+
+pref-codex-login = Sign in with OpenAI
+
+pref-codex-default-model-desc = Model selected by default in Codex mode. You can switch models anytime from the chat composer.
+
+pref-codex-reasoning-effort = Reasoning Effort
+
+pref-codex-reasoning-effort-desc = Controls reasoning depth for Codex models (e.g. Low / Medium / High / XHigh / Max / Ultra). Also switchable from the composer model menu.
+
+pref-codex-reasoning-effort-default = Follow CLI default
+
+pref-codex-sandbox = Enable terminal sandbox (workspace-write)
+
+pref-codex-sandbox-desc = Restricts terminal and file writes to an isolated per-session workspace directory.
+
+pref-codex-enable-mcp-desc = Starts a loopback-only (127.0.0.1) MCP server with an ephemeral bearer token so Codex can read papers, search your library, and create notes.
+
+pref-codex-binary-path = Custom codex binary path (optional)
+
+pref-codex-binary-path-desc = Leave blank to auto-detect Homebrew, ~/.local/bin, and global npm paths.
+
+pref-codex-footnote = Runs only your local official Codex CLI via App Server. PaperMind never reads, stores, or proxies OpenAI credentials.

@@ -29,12 +29,19 @@ import {
 import { getString } from "../../../utils/locale";
 import { getProviderManager } from "../../providers";
 import { getAntigravityService } from "../../antigravity";
+import { getCodexService } from "../../codex";
 import {
   bindAntigravityComposerUI,
   getAntigravityModelSelectorSummary,
   populateAntigravityModelDropdown,
   showAntigravitySetupCard,
 } from "./AntigravityModeUI";
+import {
+  bindCodexComposerUI,
+  getCodexModelSelectorSummary,
+  populateCodexModelDropdown,
+  showCodexSetupCard,
+} from "./CodexModeUI";
 import { getPref, setPref } from "../../../utils/prefs";
 import {
   formatChatModelSelectorSummary,
@@ -1460,9 +1467,14 @@ export function setupEventHandlers(context: ChatPanelContext): () => void {
     });
   }
 
-  // Antigravity mode toggle icon & inline setup card above the composer
+  // External agent mode toggle icons & inline setup cards above the composer
   disposers.push(
     bindAntigravityComposerUI(container, () => {
+      updateModelSelectorDisplay(container);
+    }),
+  );
+  disposers.push(
+    bindCodexComposerUI(container, () => {
       updateModelSelectorDisplay(container);
     }),
   );
@@ -2096,6 +2108,7 @@ async function sendMessage(
 
     // Check provider authentication/readiness without stalling submitPending on a slow CLI probe
     const antigravityService = getAntigravityService();
+    const codexService = getCodexService();
     if (antigravityService.isAntigravityModeEnabled()) {
       const snap = antigravityService.getSnapshot();
       if (
@@ -2104,6 +2117,16 @@ async function sendMessage(
         snap.status !== "checking"
       ) {
         showAntigravitySetupCard(context.container);
+        return;
+      }
+    } else if (codexService.isCodexModeEnabled()) {
+      const snap = codexService.getSnapshot();
+      if (
+        snap.checkedAt > 0 &&
+        snap.status !== "ready" &&
+        snap.status !== "checking"
+      ) {
+        showCodexSetupCard(context.container);
         return;
       }
     } else {
@@ -2274,6 +2297,12 @@ export function updateModelSelectorDisplay(container: HTMLElement): void {
     return;
   }
 
+  if (getCodexService().isCodexModeEnabled()) {
+    modelSelectorText.textContent = getCodexModelSelectorSummary();
+    refreshContextUsage();
+    return;
+  }
+
   const providerManager = getProviderManager();
   const activeProvider = providerManager.getActiveProvider();
   if (!activeProvider) {
@@ -2359,6 +2388,13 @@ function populateModelDropdown(
 ): void {
   if (getAntigravityService().isAntigravityModeEnabled()) {
     populateAntigravityModelDropdown(container, dropdown, () => {
+      updateModelSelectorDisplay(container);
+      closeModelDropdown(dropdown);
+    });
+    return;
+  }
+  if (getCodexService().isCodexModeEnabled()) {
+    populateCodexModelDropdown(container, dropdown, () => {
       updateModelSelectorDisplay(container);
       closeModelDropdown(dropdown);
     });

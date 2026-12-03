@@ -851,3 +851,31 @@ paperchat-chat-antigravity-permission-allow = Allow
 paperchat-chat-antigravity-permission-deny = Deny
 
 paperchat-chat-antigravity-not-ready = Antigravity is not ready yet. Please install and sign in first.
+
+paperchat-chat-codex-mode = Codex Mode
+
+paperchat-chat-codex-toggle-title = Toggle OpenAI Codex external agent mode
+
+paperchat-chat-codex-setup-title = Set up Codex Mode
+
+paperchat-chat-codex-setup-desc-not-installed = Official OpenAI Codex CLI (codex) was not found. Install it with one click via npm, or copy the command to run in Terminal.
+
+paperchat-chat-codex-setup-desc-need-login = Codex CLI ({ $version }) detected. Sign in with your OpenAI / ChatGPT account to enable Codex Mode.
+
+paperchat-chat-codex-setup-desc-error = Codex environment check failed: { $error }
+
+paperchat-chat-codex-install-btn = Download & Install Codex CLI
+
+paperchat-chat-codex-install-confirm = This will run the official command to install OpenAI Codex CLI ({ $command }). Continue?
+
+paperchat-chat-codex-login-btn = Sign in with OpenAI
+
+paperchat-chat-codex-refresh-models = Refresh Codex models
+
+paperchat-chat-codex-permission-title = Codex Permission Request
+
+paperchat-chat-codex-not-ready = Codex is not ready yet. Please install and sign in first.
+
+paperchat-chat-codex-reasoning-effort = Reasoning Effort
+
+paperchat-chat-codex-reasoning-effort-default = Default

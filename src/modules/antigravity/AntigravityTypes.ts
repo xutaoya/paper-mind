@@ -1,4 +1,4 @@
-export type ChatEngineMode = "api" | "antigravity";
+export type ChatEngineMode = "api" | "antigravity" | "codex";
 
 export type AntigravityEnvStatus =
   | "checking"
@@ -12,6 +12,8 @@ export type AntigravityPlatform = "macos" | "linux" | "windows";
 export interface AntigravityModelInfo {
   modelId: string;
   name: string;
+  supportedReasoningEfforts?: string[];
+  defaultReasoningEffort?: string;
 }
 
 export interface AntigravityEnvironmentSnapshot {

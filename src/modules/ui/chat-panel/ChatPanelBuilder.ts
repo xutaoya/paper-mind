@@ -16,6 +16,7 @@ import { monitorChatPanelRoot } from "./chatUIFontScale";
 import { createUiChevron } from "./UiChevron";
 import { createWindowPinIcon } from "./FloatingWindowPin";
 import { createAntigravityComposerSection } from "./AntigravityModeUI";
+import { createCodexComposerSection } from "./CodexModeUI";
 
 /**
  * Helper to create an element with styles (using proper HTML namespace for XHTML)
@@ -855,6 +856,7 @@ export function createChatContainer(
 
   const contextItemBanner = createContextItemBanner(doc, theme);
   const antigravitySection = createAntigravityComposerSection(doc, theme);
+  const codexSection = createCodexComposerSection(doc, theme);
 
   const composerTopBar = createElement(
     doc,
@@ -873,6 +875,7 @@ export function createChatContainer(
   );
   composerTopBar.appendChild(contextItemBanner);
   composerTopBar.appendChild(antigravitySection.toggleBtn);
+  composerTopBar.appendChild(codexSection.toggleBtn);
   inputWrapper.appendChild(composerTopBar);
 
   const editMessageBanner = createElement(
@@ -1250,6 +1253,7 @@ export function createChatContainer(
   composerFloat.appendChild(turnQueue);
   composerFloat.appendChild(quickActionsBar);
   composerFloat.appendChild(antigravitySection.setupCard);
+  composerFloat.appendChild(codexSection.setupCard);
   composerFrame.appendChild(inputWrapper);
   composerFrame.appendChild(focusFx);
   composerFloat.appendChild(composerFrame);

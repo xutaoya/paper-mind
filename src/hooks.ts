@@ -60,6 +60,7 @@ import {
   destroyMinerUAutoCacheService,
 } from "./modules/chat/MinerUAutoCacheService";
 import { destroyAntigravityService } from "./modules/antigravity";
+import { destroyCodexService } from "./modules/codex";
 
 async function onStartup() {
   await Promise.all([
@@ -209,6 +210,7 @@ async function onShutdown(): Promise<void> {
   destroyPdfToolManager();
   destroyMinerUAutoCacheService();
   await destroyAntigravityService();
+  await destroyCodexService();
   // Destroy StorageDatabase
   await destroyStorageDatabase();
   await destroyAnalyticsService();
@@ -230,6 +232,7 @@ async function onAppShutdown(): Promise<void> {
 
   try {
     await destroyAntigravityService();
+    await destroyCodexService();
   } catch (error) {
     ztoolkit.log("[Shutdown] Failed to stop Antigravity service:", error);
   }

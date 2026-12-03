@@ -43,10 +43,16 @@ pref("agentMaxPlanningIterations", 30); // 单个 agent turn 的最大 planning 
 pref("quickActions", "");
 pref("readingStatsStyleImportFingerprint", "");
 
-// Antigravity Mode Settings
+// External CLI Agent Settings
 pref("chatEngineMode", "api");
 pref("antigravityBinaryPath", "");
 pref("antigravityCachedEnv", "");
 pref("antigravityModel", "");
 pref("antigravitySandbox", true);
 pref("antigravityEnableZoteroMcp", true);
+pref("codexBinaryPath", "");
+pref("codexCachedEnv", "");
+pref("codexModel", "");
+pref("codexReasoningEffort", "");
+pref("codexSandbox", true);
+pref("codexEnableZoteroMcp", true);

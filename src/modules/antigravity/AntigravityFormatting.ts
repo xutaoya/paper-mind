@@ -628,15 +628,17 @@ export function resolveAntigravityTurnTokenUsage(
 export function formatAntigravityStatsModelName(
   modelId: string | undefined,
   models: ReadonlyArray<{ modelId: string; name: string }> = [],
+  brandName: string = "Antigravity",
 ): string {
   const id = (modelId || "").trim();
-  if (!id) return "Antigravity";
+  if (!id) return brandName;
   const matched = models.find((m) => m.modelId === id);
   const label = (matched?.name || id).trim();
-  if (/^antigravity\b/i.test(label)) {
+  const escapedBrand = brandName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`^${escapedBrand}\\b`, "i").test(label)) {
     return label;
   }
-  return `Antigravity · ${label}`;
+  return `${brandName} · ${label}`;
 }
 
 const ANTIGRAVITY_PLANNING_STEP_ID = "planning";

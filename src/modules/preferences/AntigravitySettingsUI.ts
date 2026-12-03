@@ -202,8 +202,6 @@ export async function registerAntigravityPrefsScripts(
   const copyCmdBtn = doc.getElementById(
     "pref-antigravity-copy-cmd-btn",
   ) as HTMLButtonElement | null;
-  const logDrawer = doc.getElementById("pref-antigravity-log-drawer");
-  const logBox = doc.getElementById("pref-antigravity-log-output");
   const externalAgentsSection = doc.getElementById(
     "pref-section-external-agents",
   );
@@ -257,28 +255,40 @@ export async function registerAntigravityPrefsScripts(
   }
 
   const logLines: string[] = [];
+  const showLogDrawer = (): void => {
+    const drawer = doc.getElementById("pref-antigravity-log-drawer");
+    if (drawer) {
+      drawer.hidden = false;
+      drawer.removeAttribute("hidden");
+    }
+  };
+  const hideLogDrawer = (): void => {
+    const drawer = doc.getElementById("pref-antigravity-log-drawer");
+    if (drawer) {
+      drawer.hidden = true;
+      drawer.setAttribute("hidden", "true");
+    }
+  };
   const appendLog = (line: string): void => {
     logLines.push(line);
     if (logLines.length > 200) {
       logLines.splice(0, logLines.length - 200);
     }
-    if (logDrawer) {
-      logDrawer.hidden = false;
-    }
-    if (logBox) {
-      logBox.textContent = logLines.join("\n");
-      logBox.scrollTop = logBox.scrollHeight;
+    showLogDrawer();
+    const box = doc.getElementById("pref-antigravity-log-output");
+    if (box) {
+      box.textContent = logLines.join("\n");
+      box.scrollTop = box.scrollHeight;
     }
   };
 
   const clearLogs = (): void => {
     logLines.length = 0;
-    if (logBox) {
-      logBox.textContent = "";
+    const box = doc.getElementById("pref-antigravity-log-output");
+    if (box) {
+      box.textContent = "";
     }
-    if (logDrawer) {
-      logDrawer.hidden = true;
-    }
+    hideLogDrawer();
   };
 
   const actionButtonIds = [
@@ -288,7 +298,9 @@ export async function registerAntigravityPrefsScripts(
     "pref-antigravity-recheck-btn",
   ] as const;
 
+  let actionBusy = false;
   const setActionsBusy = (busy: boolean): void => {
+    actionBusy = busy;
     for (const id of actionButtonIds) {
       const btn = doc.getElementById(id) as HTMLButtonElement | null;
       if (btn) {
@@ -297,17 +309,43 @@ export async function registerAntigravityPrefsScripts(
     }
   };
 
-  const runBusyAction = async (task: () => Promise<void>): Promise<void> => {
+  const runBusyAction = async (
+    task: () => Promise<void>,
+    options?: {
+      buttonId?: (typeof actionButtonIds)[number];
+      busyLabel?: string;
+      idleLabel?: string;
+    },
+  ): Promise<void> => {
+    if (actionBusy) return;
+    const btn = options?.buttonId
+      ? (doc.getElementById(options.buttonId) as HTMLButtonElement | null)
+      : null;
+    if (btn && options?.busyLabel) {
+      btn.removeAttribute("data-l10n-id");
+      btn.textContent = options.busyLabel;
+    }
     setActionsBusy(true);
     try {
       await task();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      ztoolkit.log("[Antigravity] Settings action failed:", error);
+      appendLog(`⚠️ ${msg}`);
     } finally {
+      if (btn && options?.idleLabel) {
+        btn.textContent = options.idleLabel;
+      }
       setActionsBusy(false);
     }
   };
 
-  if (!(doc as unknown as Record<symbol, boolean>)[ANTIGRAVITY_PREFS_BOUND]) {
-    (doc as unknown as Record<symbol, boolean>)[ANTIGRAVITY_PREFS_BOUND] = true;
+  const bindTarget = (antigravityPanel ?? doc) as unknown as Record<
+    symbol,
+    boolean
+  >;
+  if (!bindTarget[ANTIGRAVITY_PREFS_BOUND]) {
+    bindTarget[ANTIGRAVITY_PREFS_BOUND] = true;
 
     const persistBinaryPath = () => {
       if (!binaryInput) return;
@@ -346,10 +384,18 @@ export async function registerAntigravityPrefsScripts(
 
     doc
       .getElementById("pref-antigravity-recheck-btn")
-      ?.addEventListener("click", () => {
-        void runBusyAction(async () => {
-          await service.refreshEnvironment({ force: true });
-        });
+      ?.addEventListener("click", (event) => {
+        event.preventDefault();
+        void runBusyAction(
+          async () => {
+            await service.refreshEnvironment({ force: true });
+          },
+          {
+            buttonId: "pref-antigravity-recheck-btn",
+            busyLabel: getString("pref-antigravity-rechecking"),
+            idleLabel: getString("pref-antigravity-recheck"),
+          },
+        );
       });
 
     let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
@@ -414,15 +460,41 @@ export async function registerAntigravityPrefsScripts(
 
     doc
       .getElementById("pref-antigravity-update-btn")
-      ?.addEventListener("click", () => {
-        void runBusyAction(async () => {
-          logLines.length = 0;
-          const res = await service.updateCli(appendLog);
-          if (!res.success && res.errorMessage) {
-            appendLog(`Error: ${res.errorMessage}`);
-          }
-          renderStatus(doc, res.snapshot);
-        });
+      ?.addEventListener("click", (event) => {
+        event.preventDefault();
+        void runBusyAction(
+          async () => {
+            logLines.length = 0;
+            appendLog(getString("pref-antigravity-updating"));
+            const res = await service.updateCli(appendLog);
+            const versionLabel = res.snapshot.version || "CLI";
+            if (!res.success) {
+              appendLog(
+                `⚠️ ${getString("pref-antigravity-update-failed", {
+                  args: { error: res.errorMessage || "Unknown error" },
+                })}`,
+              );
+            } else if (res.alreadyLatest) {
+              appendLog(
+                `✓ ${getString("pref-antigravity-update-already-latest", {
+                  args: { version: versionLabel },
+                })}`,
+              );
+            } else {
+              appendLog(
+                `✓ ${getString("pref-antigravity-update-success", {
+                  args: { version: versionLabel },
+                })}`,
+              );
+            }
+            renderStatus(doc, res.snapshot);
+          },
+          {
+            buttonId: "pref-antigravity-update-btn",
+            busyLabel: getString("pref-antigravity-updating"),
+            idleLabel: getString("pref-antigravity-update"),
+          },
+        );
       });
 
     const unsub = service.subscribeSnapshot((snap) => renderStatus(doc, snap));

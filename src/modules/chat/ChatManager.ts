@@ -77,6 +77,7 @@ import {
   type AntigravityContentSegment,
   type AntigravityUsageInfo,
 } from "../antigravity";
+import { getCodexService } from "../codex";
 import { getString } from "../../utils/locale";
 import { getPref } from "../../utils/prefs";
 import {
@@ -1337,6 +1338,9 @@ export class ChatManager {
     void getAntigravityService()
       .clearSession(sessionId)
       .catch(() => undefined);
+    void getCodexService()
+      .clearSession(sessionId)
+      .catch(() => undefined);
 
     // 如果删除的是当前 session，切换到最近的或创建新的
     if (deletingCurrentSession) {
@@ -1787,9 +1791,15 @@ export class ChatManager {
         getPdfToolManager().setCurrentItemKey(itemKey);
       }
 
-      if (getAntigravityService().isAntigravityModeEnabled()) {
-        chatProviderId = "antigravity";
+      const externalEngine = getAntigravityService().isAntigravityModeEnabled()
+        ? "antigravity"
+        : getCodexService().isCodexModeEnabled()
+          ? "codex"
+          : null;
+      if (externalEngine) {
+        chatProviderId = externalEngine;
         const ok = await this.sendMessageViaAntigravity({
+          engine: externalEngine,
           content,
           options,
           sendingSession,
@@ -2498,6 +2508,7 @@ export class ChatManager {
   }
 
   private async sendMessageViaAntigravity(params: {
+    engine: "antigravity" | "codex";
     content: string;
     options: InternalSendMessageOptions;
     sendingSession: ChatSession;
@@ -2511,6 +2522,7 @@ export class ChatManager {
     trackChatCompleted: (success: boolean) => void;
   }): Promise<boolean> {
     const {
+      engine,
       content,
       options,
       sendingSession,
@@ -2524,7 +2536,9 @@ export class ChatManager {
       trackChatCompleted,
     } = params;
 
-    const antigravity = getAntigravityService();
+    const antigravity =
+      engine === "codex" ? getCodexService() : getAntigravityService();
+    const brandName = engine === "codex" ? "Codex" : "Antigravity";
     const finalContent = buildUserMessageContent(content, {
       selectedText: options.selectedText,
       selectedFromPdf: hasCurrentItem,
@@ -2699,11 +2713,12 @@ export class ChatManager {
       const statsModelName = formatAntigravityStatsModelName(
         antigravity.getSelectedModelId(),
         antigravity.getSnapshot().models,
+        brandName,
       );
       void recordTokenUsage(resolved, statsModelName).catch(
         (recordError: unknown) => {
           ztoolkit.log(
-            "[TokenStats] Failed to record Antigravity usage:",
+            `[TokenStats] Failed to record ${brandName} usage:`,
             recordError,
           );
         },
@@ -4170,6 +4185,9 @@ export class ChatManager {
     await this.sessionStorage.deleteAllMessages(clearedSession.id);
     this.notifyConversationDeletion(clearedSession.id);
     void getAntigravityService()
+      .clearSession(clearedSession.id)
+      .catch(() => undefined);
+    void getCodexService()
       .clearSession(clearedSession.id)
       .catch(() => undefined);
     await this.sessionStorage.updateSessionMeta(clearedSession);
