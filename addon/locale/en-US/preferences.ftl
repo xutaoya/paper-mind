@@ -400,3 +400,26 @@ pref-codex-binary-path = Custom codex binary path (optional)
 pref-codex-binary-path-desc = Leave blank to auto-detect Homebrew, ~/.local/bin, and global npm paths.
 
 pref-codex-footnote = Runs only your local official Codex CLI via App Server. PaperMind never reads, stores, or proxies OpenAI credentials.
+
+pref-about-tagline = Open-source AI reading companion for Zotero
+
+pref-about-mark-tooltip =
+    .title = Rotate the PaperMind emblem
+
+pref-about-version-tooltip =
+    .title = View GitHub releases and changelog
+
+pref-about-star = Star on GitHub
+
+pref-about-star-tooltip =
+    .title = Support PaperMind with a star on GitHub
+
+pref-about-discussions = Discussions
+
+pref-about-discussions-tooltip =
+    .title = Join community discussions and share ideas on GitHub
+
+pref-about-issues = Report Issue
+
+pref-about-issues-tooltip =
+    .title = Report a bug or request a feature on GitHub Issues

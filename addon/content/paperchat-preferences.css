@@ -131,7 +131,7 @@
 .paperchat-prefs-panels {
   container: paperchat-prefs-content / inline-size;
   min-width: 0;
-  padding: 0 0 24px;
+  padding: 0 0 6px;
 }
 
 .paperchat-prefs-panel[hidden] {
@@ -1472,5 +1472,600 @@
   .paperchat-antigravity-meta-strip {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
+  }
+}
+
+/* About & community — full-surface collector holographic foil card (Yu-Gi-Oh / Pokemon TCG optics). */
+.paperchat-prefs-colophon-stage {
+  grid-column: 1 / -1;
+  container: paperchat-colophon / inline-size;
+  min-width: 0;
+  margin-block: 10px 22px;
+  padding-block: 4px;
+}
+
+.paperchat-prefs-colophon {
+  --holo-x: 68%;
+  --holo-y: 30%;
+  --holo-bg-x: 50%;
+  --holo-bg-y: 50%;
+  --holo-bg2-x: 50%;
+  --holo-bg2-y: 50%;
+  --holo-px: 0px;
+  --holo-py: 0px;
+  --holo-phase: 0deg;
+  --holo-hyp: 0.25;
+  --holo-rx: 0deg;
+  --holo-ry: 0deg;
+
+  /* Platinum Ice — cool brushed titanium & crystalline hexagonal ice-silver foil */
+  --slab-bg: linear-gradient(138deg, #131926 0%, #232e44 48%, #161e2f 100%);
+  --slab-border: rgba(212, 228, 255, 0.46);
+  --slab-border-hover: rgba(236, 246, 255, 0.88);
+  --slab-inner-frame: rgba(226, 240, 255, 0.22);
+  --slab-ink: #f8fbff;
+  --slab-ink-soft: #dce8fa;
+  --slab-muted: #a6b8d6;
+  --slab-kicker: #c7ddff;
+  --slab-bar-bg: rgba(10, 15, 26, 0.42);
+  --slab-bar-rule: rgba(218, 234, 255, 0.18);
+  --slab-btn-bg: rgba(255, 255, 255, 0.08);
+  --slab-btn-bg-hover: rgba(255, 255, 255, 0.16);
+  --slab-btn-border: rgba(255, 255, 255, 0.17);
+  --slab-star-bg: linear-gradient(
+    135deg,
+    rgba(251, 191, 36, 0.22),
+    rgba(245, 158, 11, 0.14)
+  );
+  --slab-star-bg-hover: linear-gradient(
+    135deg,
+    rgba(251, 191, 36, 0.34),
+    rgba(245, 158, 11, 0.24)
+  );
+  --slab-star-border: rgba(251, 191, 36, 0.48);
+  --slab-star-text: #fde68a;
+  --slab-star-icon: #fbbf24;
+  --slab-mark-glow: rgba(210, 236, 255, 0.56);
+
+  /* Platinum crystalline sunpillar spectrum interleaved with cool slate troughs */
+  --foil-sunpillar: repeating-linear-gradient(
+    124deg,
+    #0b101a 0%,
+    #1a2438 4.5%,
+    #b8f3ff 8.5%,
+    #f5fbff 12%,
+    #9ac4ff 16%,
+    #c8b6ff 20%,
+    #8ef6e4 24%,
+    #192336 28.5%,
+    #eef6ff 33%,
+    #0b101a 37.5%
+  );
+  --foil-cross: repeating-linear-gradient(
+    -34deg,
+    #0a0f18 0%,
+    #c4ecff 7%,
+    #ffffff 13%,
+    #0a0f18 19%,
+    #b7c9ff 26%,
+    #98f5e1 33%,
+    #0a0f18 40%
+  );
+  --foil-pattern: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2728%27%20height=%2724%27%20viewBox=%270%200%2028%2024%27%3E%20%3Cpath%20d=%27M14%200%20L28%208%20L28%2016%20L14%2024%20L0%2016%20L0%208%20Z%27%20fill=%27none%27%20stroke=%27%23eef6ff%27%20stroke-opacity=%270.26%27%20stroke-width=%270.75%27/%3E%20%3Cpath%20d=%27M14%200%20L14%2024%20M0%208%20L28%2016%20M28%208%20L0%2016%27%20stroke=%27%23d8ecff%27%20stroke-opacity=%270.14%27%20stroke-width=%270.55%27/%3E%20%3Ccircle%20cx=%2714%27%20cy=%2712%27%20r=%270.95%27%20fill=%27%23ffffff%27%20fill-opacity=%270.52%27/%3E%20%3Ccircle%20cx=%2714%27%20cy=%270%27%20r=%270.75%27%20fill=%27%23ffffff%27%20fill-opacity=%270.4%27/%3E%20%3C/svg%3E");
+  --foil-pattern-size: 28px 24px;
+  --foil-glint: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2796%27%20height=%2796%27%20viewBox=%270%200%2096%2096%27%3E%20%3Cpath%20d=%27M18%2022%20L19.2%2026.8%20L24%2028%20L19.2%2029.2%20L18%2034%20L16.8%2029.2%20L12%2028%20L16.8%2026.8%20Z%27%20fill=%27%23ffffff%27%20fill-opacity=%270.82%27/%3E%20%3Cpath%20d=%27M74%2016%20L74.9%2019.1%20L78%2020%20L74.9%2020.9%20L74%2024%20L73.1%2020.9%20L70%2020%20L73.1%2019.1%20Z%27%20fill=%27%23ffffff%27%20fill-opacity=%270.72%27/%3E%20%3Cpath%20d=%27M58%2068%20L59.4%2072.6%20L64%2074%20L59.4%2075.4%20L58%2080%20L56.6%2075.4%20L52%2074%20L56.6%2072.6%20Z%27%20fill=%27%23ffffff%27%20fill-opacity=%270.86%27/%3E%20%3Cpath%20d=%27M28%2076%20L28.8%2078.7%20L31.5%2079.5%20L28.8%2080.3%20L28%2083%20L27.2%2080.3%20L24.5%2079.5%20L27.2%2078.7%20Z%27%20fill=%27%23ffffff%27%20fill-opacity=%270.68%27/%3E%20%3Ccircle%20cx=%2744%27%20cy=%2738%27%20r=%271.1%27%20fill=%27%23ffffff%27%20fill-opacity=%270.62%27/%3E%20%3Ccircle%20cx=%2782%27%20cy=%2758%27%20r=%271.2%27%20fill=%27%23ffffff%27%20fill-opacity=%270.58%27/%3E%20%3Ccircle%20cx=%2712%27%20cy=%2758%27%20r=%271%27%20fill=%27%23ffffff%27%20fill-opacity=%270.52%27/%3E%20%3C/svg%3E");
+  --foil-rest-opacity: 0.64;
+  --foil-active-opacity: 0.98;
+
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  min-width: 0;
+  border: 1.5px solid var(--slab-border);
+  border-radius: 14px;
+  background: var(--slab-bg);
+  color: var(--slab-ink);
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 6px 18px rgba(10, 14, 28, 0.24),
+    0 16px 36px rgba(12, 18, 40, 0.22);
+  transform: perspective(900px) rotateX(var(--holo-rx)) rotateY(var(--holo-ry));
+  transition:
+    border-color 220ms ease,
+    box-shadow 260ms ease;
+}
+
+.paperchat-prefs-colophon.is-tilting {
+  border-color: var(--slab-border-hover);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 12px 28px rgba(10, 14, 28, 0.36),
+    0 24px 48px rgba(48, 86, 178, 0.28);
+}
+
+/* Full-surface optical foil layers */
+.paperchat-colophon-holo,
+.paperchat-colophon-sparkle,
+.paperchat-colophon-glare,
+.paperchat-colophon-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Layer 1: Primary etched sunpillar rainbow foil (pokemon-cards-css color-dodge optics) */
+.paperchat-colophon-holo {
+  z-index: 1;
+  background-image: var(--foil-pattern), var(--foil-sunpillar);
+  background-repeat: repeat, no-repeat;
+  background-size:
+    var(--foil-pattern-size),
+    380% 380%;
+  background-position:
+    calc(var(--holo-px) * -0.45) calc(var(--holo-py) * -0.45),
+    var(--holo-bg-x) var(--holo-bg-y);
+  mix-blend-mode: color-dodge;
+  filter: brightness(0.84) contrast(1.54) saturate(1.14);
+  opacity: var(--foil-rest-opacity);
+  animation: paperchat-holo-showcase 14s ease-in-out infinite alternate;
+  transition: opacity 220ms ease;
+}
+
+.paperchat-prefs-colophon.is-tilting .paperchat-colophon-holo {
+  opacity: var(--foil-active-opacity);
+  animation: none;
+}
+
+/* Layer 2: Counter-parallax interference foil + holographic star-cross glints */
+.paperchat-colophon-sparkle {
+  z-index: 2;
+  background-image: var(--foil-glint), var(--foil-cross);
+  background-repeat: repeat, no-repeat;
+  background-size:
+    96px 96px,
+    340% 340%;
+  background-position:
+    var(--holo-bg2-x) var(--holo-bg2-y),
+    var(--holo-bg2-x) var(--holo-bg2-y);
+  mix-blend-mode: color-dodge;
+  filter: brightness(0.74) contrast(1.66) saturate(1.1);
+  opacity: 0.34;
+  animation: paperchat-holo-counter 14s ease-in-out infinite alternate;
+  transition: opacity 220ms ease;
+}
+
+.paperchat-prefs-colophon.is-tilting .paperchat-colophon-sparkle {
+  opacity: 0.72;
+  animation: none;
+}
+
+@keyframes paperchat-holo-showcase {
+  0% {
+    background-position:
+      0 0,
+      14% 22%;
+  }
+  100% {
+    background-position:
+      0 0,
+      86% 78%;
+  }
+}
+
+@keyframes paperchat-holo-counter {
+  0% {
+    background-position:
+      80% 72%,
+      82% 74%;
+  }
+  100% {
+    background-position:
+      20% 28%,
+      18% 26%;
+  }
+}
+
+/* Layer 3: Physical directional lamp spotlight + far-corner shadow falloff + chrome slash */
+.paperchat-colophon-glare {
+  z-index: 3;
+  background-image:
+    radial-gradient(
+      farthest-corner circle at var(--holo-x) var(--holo-y),
+      rgba(255, 255, 255, 0.48) 0%,
+      rgba(220, 238, 255, 0.18) 18%,
+      rgba(0, 0, 0, 0.06) 46%,
+      rgba(0, 0, 0, 0.58) 96%
+    ),
+    linear-gradient(
+      116deg,
+      transparent 40%,
+      rgba(255, 255, 255, 0.18) 47.8%,
+      rgba(255, 255, 255, 0.58) 50%,
+      rgba(255, 255, 255, 0.18) 52.2%,
+      transparent 60%
+    );
+  background-repeat: no-repeat, no-repeat;
+  background-size:
+    100% 100%,
+    300% 300%;
+  background-position:
+    0 0,
+    var(--holo-bg-x) var(--holo-bg-y);
+  mix-blend-mode: overlay;
+  opacity: 0.5;
+  transition: opacity 200ms ease;
+}
+
+.paperchat-prefs-colophon.is-tilting .paperchat-colophon-glare {
+  opacity: 0.92;
+}
+
+/* Layer 4: Recessed collector inner foil frame */
+.paperchat-colophon-frame {
+  z-index: 4;
+  inset: 5px;
+  border: 1px solid var(--slab-inner-frame);
+  border-radius: 9px;
+}
+
+/* Foreground content stays crisp above optical foil layers */
+.paperchat-colophon-top,
+.paperchat-colophon-bar {
+  position: relative;
+  z-index: 5;
+}
+
+.paperchat-colophon-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px clamp(16px, 3.4cqi, 24px) 15px;
+}
+
+.paperchat-colophon-identity {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.paperchat-colophon-kicker {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--slab-kicker);
+  font-family: var(--prefs-font-mono);
+  font-size: 9.5px;
+  font-weight: 640;
+  letter-spacing: 0.14em;
+  line-height: 1.2;
+  opacity: 0.92;
+  transform: translate3d(
+    calc(var(--holo-px) * 0.48),
+    calc(var(--holo-py) * 0.48),
+    0
+  );
+  text-shadow:
+    calc(var(--holo-px) * -0.45) calc(var(--holo-py) * -0.45 + 3px) 6px
+      rgba(4, 8, 18, 0.8),
+    0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.paperchat-colophon-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.paperchat-colophon-name {
+  color: var(--slab-ink);
+  font-size: clamp(22px, 4.2cqi, 28px);
+  font-weight: 740;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  transform: translate3d(
+    calc(var(--holo-px) * 0.92),
+    calc(var(--holo-py) * 0.92),
+    0
+  );
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.24),
+    calc(var(--holo-px) * -0.85) calc(var(--holo-py) * -0.85 + 6px) 12px
+      rgba(4, 8, 20, 0.78),
+    calc(var(--holo-px) * -1.35) calc(var(--holo-py) * -1.35 + 12px) 22px
+      rgba(4, 10, 26, 0.5);
+}
+
+.paperchat-colophon-tagline {
+  margin: 6px 0 0;
+  color: #c5d6ef;
+  font-size: 12px;
+  line-height: 1.5;
+  transform: translate3d(
+    calc(var(--holo-px) * 0.52),
+    calc(var(--holo-py) * 0.52),
+    0
+  );
+  text-shadow:
+    calc(var(--holo-px) * -0.5) calc(var(--holo-py) * -0.5 + 3px) 7px
+      rgba(4, 8, 18, 0.88),
+    0 1px 4px rgba(6, 10, 20, 0.85);
+}
+
+#pref-about-footer button {
+  appearance: none;
+  -moz-appearance: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--slab-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+#pref-about-footer button:focus-visible {
+  outline: 2px solid var(--slab-kicker);
+  outline-offset: 2px;
+}
+
+#pref-about-footer .paperchat-colophon-version {
+  gap: 3px;
+  height: 21px;
+  padding: 0 8px;
+  border: 1px solid rgba(220, 236, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(12, 18, 32, 0.66);
+  color: var(--slab-ink-soft);
+  font: 560 10.5px/1 var(--prefs-font-mono);
+  font-variant-numeric: tabular-nums;
+  transform: translate3d(
+    calc(var(--holo-px) * 1.05),
+    calc(var(--holo-py) * 1.05),
+    0
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    calc(var(--holo-px) * -0.8) calc(var(--holo-py) * -0.8 + 5px) 12px
+      rgba(4, 8, 20, 0.68);
+  transition:
+    background 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+#pref-about-footer .paperchat-colophon-version:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: var(--slab-border-hover);
+  color: #ffffff;
+}
+
+.paperchat-colophon-version-arrow {
+  opacity: 0.72;
+  transition:
+    transform 150ms ease,
+    opacity 150ms ease;
+}
+
+#pref-about-footer
+  .paperchat-colophon-version:hover
+  .paperchat-colophon-version-arrow {
+  opacity: 1;
+  transform: translate(1px, -1px);
+}
+
+/* Minimalist dark-glass etched brand emblem (floating 3D hero tier) */
+#pref-about-footer .paperchat-colophon-mark {
+  position: relative;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  border: 1px solid rgba(226, 240, 255, 0.26);
+  background: linear-gradient(
+    148deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.04) 54%,
+    rgba(8, 12, 24, 0.34) 100%
+  );
+  transform: translate3d(
+    calc(var(--holo-px) * 1.3),
+    calc(var(--holo-py) * 1.3),
+    0
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+    calc(var(--holo-px) * -1.25) calc(var(--holo-py) * -1.25 + 9px) 20px
+      rgba(3, 7, 18, 0.7),
+    calc(var(--holo-px) * -0.5) calc(var(--holo-py) * -0.5 + 3px) 7px
+      rgba(3, 7, 18, 0.52);
+  color: rgba(248, 251, 255, 0.96);
+  overflow: hidden;
+  transition:
+    scale 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms ease,
+    background 200ms ease;
+}
+
+#pref-about-footer .paperchat-colophon-mark:hover {
+  scale: 1.06;
+  border-color: var(--slab-border-hover);
+  background: linear-gradient(
+    148deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0.07) 54%,
+    rgba(8, 12, 24, 0.26) 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    calc(var(--holo-px) * -1.45) calc(var(--holo-py) * -1.45 + 12px) 24px
+      rgba(3, 7, 18, 0.78),
+    0 0 18px var(--slab-mark-glow);
+}
+
+.paperchat-colophon-mark::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    calc(125deg + var(--holo-phase)),
+    rgba(255, 255, 255, 0.26) 0%,
+    transparent 44%,
+    transparent 62%,
+    rgba(255, 255, 255, 0.1) 100%
+  );
+  pointer-events: none;
+}
+
+.paperchat-colophon-mark-svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 56%;
+  height: auto;
+  stroke: none;
+  transform-origin: center;
+  translate: calc(var(--holo-px) * 0.32) calc(var(--holo-py) * 0.32);
+  rotate: var(--mark-rot, 0deg);
+  filter: drop-shadow(
+      calc(var(--holo-px) * -0.35) calc(var(--holo-py) * -0.35 + 2px) 3px
+        rgba(3, 7, 18, 0.76)
+    )
+    drop-shadow(0 0 7px var(--slab-mark-glow));
+  transition: rotate 380ms cubic-bezier(0.2, 0.75, 0.2, 1);
+}
+
+/* Bottom dark-glass collector action bar */
+.paperchat-colophon-bar,
+.paperchat-colophon-actions {
+  display: flex;
+  align-items: center;
+}
+
+.paperchat-colophon-bar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px clamp(14px, 3cqi, 22px) 12px;
+  border-top: 1px solid var(--slab-bar-rule);
+  background: var(--slab-bar-bg);
+}
+
+.paperchat-colophon-actions {
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
+#pref-about-footer .paperchat-colophon-btn {
+  height: 29px;
+  padding: 0 11px;
+  gap: 6px;
+  border: 1px solid var(--slab-btn-border);
+  border-radius: 7px;
+  background: var(--slab-btn-bg);
+  color: var(--slab-ink-soft);
+  font-size: 12px;
+  font-weight: 540;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    transform 150ms ease,
+    background 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+#pref-about-footer .paperchat-colophon-btn:hover {
+  transform: translateY(-1px);
+  background: var(--slab-btn-bg-hover);
+  border-color: var(--slab-border-hover);
+  color: #ffffff;
+}
+
+#pref-about-footer .paperchat-colophon-btn--star {
+  background: var(--slab-star-bg);
+  border-color: var(--slab-star-border);
+  color: var(--slab-star-text);
+  font-weight: 620;
+}
+
+#pref-about-footer .paperchat-colophon-btn--star:hover {
+  background: var(--slab-star-bg-hover);
+  border-color: rgba(253, 224, 71, 0.8);
+  color: #fef08a;
+}
+
+.paperchat-colophon-icon {
+  flex-shrink: 0;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    fill 160ms ease;
+}
+
+.paperchat-colophon-icon--star {
+  color: var(--slab-star-icon);
+}
+
+#pref-about-footer
+  .paperchat-colophon-btn--star:hover
+  .paperchat-colophon-icon--star {
+  fill: var(--slab-star-icon);
+  transform: scale(1.12) rotate(-6deg);
+}
+
+@container paperchat-colophon (max-width: 440px) {
+  .paperchat-colophon-top {
+    align-items: flex-start;
+  }
+
+  #pref-about-footer .paperchat-colophon-mark {
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paperchat-prefs-colophon,
+  .paperchat-colophon-holo,
+  .paperchat-colophon-sparkle,
+  .paperchat-colophon-glare,
+  .paperchat-colophon-mark-svg,
+  #pref-about-footer .paperchat-colophon-btn {
+    animation: none;
+    transition: none;
+  }
+
+  .paperchat-prefs-colophon,
+  .paperchat-colophon-kicker,
+  .paperchat-colophon-name,
+  .paperchat-colophon-tagline,
+  #pref-about-footer .paperchat-colophon-version,
+  #pref-about-footer .paperchat-colophon-mark,
+  .paperchat-colophon-mark-svg {
+    transform: none;
+    translate: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .paperchat-colophon-holo,
+  .paperchat-colophon-sparkle,
+  .paperchat-colophon-glare,
+  .paperchat-colophon-frame {
+    display: none;
   }
 }

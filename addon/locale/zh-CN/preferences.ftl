@@ -400,3 +400,26 @@ pref-codex-binary-path = codex 可执行文件路径（可选）
 pref-codex-binary-path-desc = 留空则自动探测 Homebrew、~/.local/bin 与 npm 全局安装路径。
 
 pref-codex-footnote = 仅调用本机官方 Codex CLI（App Server 协议），插件绝不读取、存储或代理你的 OpenAI 凭证。
+
+pref-about-tagline = 开源 Zotero 文献深度阅读与 AI 对话助手
+
+pref-about-mark-tooltip =
+    .title = 转动 PaperMind 徽记
+
+pref-about-version-tooltip =
+    .title = 查看 GitHub 发布说明与更新日志
+
+pref-about-star = GitHub 点个星
+
+pref-about-star-tooltip =
+    .title = 在 GitHub 上为 PaperMind 点亮 Star 支持开源开发
+
+pref-about-discussions = 社区讨论
+
+pref-about-discussions-tooltip =
+    .title = 加入 GitHub Discussions 交流使用心得与功能想法
+
+pref-about-issues = 问题反馈
+
+pref-about-issues-tooltip =
+    .title = 在 GitHub Issues 提交 Bug 报告或功能建议

@@ -10,6 +10,7 @@ import {
 import { registerMineruPrefsScripts } from "./MinerUSettingsUI";
 import { registerExaPrefsScripts } from "./ExaSettingsUI";
 import { registerExternalAgentsPrefsScripts } from "./ExternalAgentsSettingsUI";
+import { registerAboutFooterPrefsScripts } from "./AboutFooterUI";
 import type { PrefsRefreshOptions } from "./types";
 
 export async function registerPrefsScripts(_window: Window): Promise<void> {
@@ -26,6 +27,14 @@ export async function registerPrefsScripts(_window: Window): Promise<void> {
     { once: true },
   );
 
+  try {
+    registerAboutFooterPrefsScripts(_window);
+  } catch (error) {
+    ztoolkit.log(
+      "[Preferences] Failed to initialize About footer prefs:",
+      error,
+    );
+  }
   try {
     await registerExternalAgentsPrefsScripts(_window);
   } catch (error) {
