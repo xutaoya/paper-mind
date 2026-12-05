@@ -6,6 +6,7 @@ import { openCodexSettings } from "../../preferences/navigation";
 import { hideAntigravitySetupCard } from "./AntigravityModeUI";
 import { createElement } from "./ChatPanelBuilder";
 import { getCurrentTheme } from "./ChatPanelTheme";
+import { createCodexReasoningSlider } from "./CodexReasoningSlider";
 import type { ThemeColors } from "./types";
 
 function copyTextToClipboard(text: string): boolean {
@@ -785,71 +786,17 @@ export function populateCodexModelDropdown(
 
   wrapper.appendChild(list);
 
-  // Compact reasoning effort selector bar for the active Codex model
   const supportedEfforts = service.getSupportedReasoningEfforts(selectedId);
   if (supportedEfforts.length > 0) {
-    const activeEffort = service.getEffectiveReasoningEffort(selectedId);
-    const effortSection = createElement(doc, "div", {
-      padding: "7px 10px",
-      borderTop: `1px solid ${theme.borderColor}`,
-      display: "flex",
-      flexDirection: "column",
-      gap: "5px",
-      flexShrink: "0",
-    });
-    const effortHeader = createElement(doc, "div", {
-      fontSize: "10.5px",
-      fontWeight: "600",
-      color: theme.textSecondary,
-    });
-    effortHeader.textContent = getString("chat-codex-reasoning-effort");
-    effortSection.appendChild(effortHeader);
-
-    const pillRow = createElement(doc, "div", {
-      display: "flex",
-      flexWrap: "wrap",
-      gap: "4px",
-    });
-
-    const effortOptions: Array<{ value: string; label: string }> = [
-      { value: "", label: getString("chat-codex-reasoning-effort-default") },
-      ...supportedEfforts.map((effort) => ({
-        value: effort,
-        label: formatCodexReasoningEffortLabel(effort),
-      })),
-    ];
-
-    for (const opt of effortOptions) {
-      const isSelected = opt.value === activeEffort;
-      const pill = createElement(
+    wrapper.appendChild(
+      createCodexReasoningSlider(
         doc,
-        "button",
-        {
-          appearance: "none",
-          border: `1px solid ${isSelected ? theme.inputFocusBorderColor : theme.borderColor}`,
-          background: isSelected ? theme.dropdownItemHoverBg : "transparent",
-          color: isSelected ? theme.inputFocusBorderColor : theme.textSecondary,
-          fontSize: "10.5px",
-          fontWeight: isSelected ? "600" : "500",
-          lineHeight: "1.2",
-          padding: "3px 7px",
-          borderRadius: "999px",
-          cursor: "pointer",
-        },
-        { type: "button" },
-      );
-      pill.textContent = opt.label;
-      pill.addEventListener("click", (event) => {
-        event.stopPropagation();
-        service.setSelectedReasoningEffort(opt.value);
-        populateCodexModelDropdown(container, dropdown, onSelected);
-        onSelected();
-      });
-      pillRow.appendChild(pill);
-    }
-
-    effortSection.appendChild(pillRow);
-    wrapper.appendChild(effortSection);
+        theme,
+        supportedEfforts,
+        service.getEffectiveReasoningEffort(selectedId),
+        (effort) => service.setSelectedReasoningEffort(effort),
+      ),
+    );
   }
 
   const footer = createElement(doc, "div", {
