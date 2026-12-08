@@ -679,167 +679,265 @@ export function populateCodexModelDropdown(
   const doc = container.ownerDocument!;
   const theme = getCurrentTheme();
   const service = getCodexService();
-  const snap = service.getSnapshot();
-  const selectedId = service.getSelectedModelId();
+  let view: "slider" | "models" = "slider";
 
-  dropdown.textContent = "";
-  dropdown.style.overflowX = "hidden";
-  dropdown.style.overflowY = "hidden";
-
-  const wrapper = createElement(doc, "div", {
-    display: "flex",
-    flexDirection: "column",
-    maxHeight: "inherit",
-    minHeight: "0",
-  });
-
-  const header = createElement(doc, "div", {
-    padding: "6px 10px",
-    fontSize: "11px",
-    fontWeight: "600",
-    color: theme.textSecondary,
-    borderBottom: `1px solid ${theme.borderColor}`,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "6px",
-  });
-  const headerTitle = createElement(doc, "span", {});
-  const versionSuffix = snap.version ? ` (${snap.version})` : "";
-  headerTitle.textContent = `Codex${versionSuffix}`;
-  header.appendChild(headerTitle);
-  if (snap.tierName) {
-    const tierBadge = createElement(doc, "span", {
-      fontSize: "10px",
-      fontWeight: "500",
-      padding: "1px 6px",
-      borderRadius: "999px",
-      background: theme.buttonBg,
-      color: theme.textSecondary,
-    });
-    tierBadge.textContent = snap.tierName;
-    header.appendChild(tierBadge);
-  }
-  wrapper.appendChild(header);
-
-  const list = createElement(doc, "div", {
-    minHeight: "0",
-    overflowY: "auto",
-    overflowX: "hidden",
-    flex: "1 1 auto",
-  });
-
-  if (snap.models.length === 0) {
-    const empty = createElement(doc, "div", {
-      padding: "10px 12px",
-      fontSize: "12px",
-      color: theme.textSecondary,
-    });
-    empty.textContent =
-      snap.status === "checking"
+  const renderView = (): void => {
+    const snap = service.getSnapshot();
+    const selectedId = service.getSelectedModelId();
+    const matched = snap.models.find((m) => m.modelId === selectedId);
+    const activeModelLabel =
+      matched?.name ||
+      selectedId ||
+      (snap.status === "checking"
         ? getString("pref-codex-status-detail-checking")
-        : getString("chat-codex-not-ready");
-    list.appendChild(empty);
-  } else {
-    for (const model of snap.models) {
-      const isCurrent = model.modelId === selectedId;
-      const item = createElement(doc, "div", {
-        padding: "8px 12px",
-        fontSize: "12px",
-        cursor: "pointer",
-        display: "flex",
-        alignItems: "center",
-        gap: "8px",
-        background: isCurrent ? theme.dropdownItemHoverBg : "transparent",
-        color: isCurrent ? theme.inputFocusBorderColor : theme.textPrimary,
-      });
-      if (isCurrent) {
-        const check = createElement(doc, "span", {
-          color: theme.inputFocusBorderColor,
-          fontWeight: "700",
-          flexShrink: "0",
-        });
-        check.textContent = "✓";
-        item.appendChild(check);
-      }
-      const text = createElement(doc, "span", {
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
-      });
-      text.textContent = model.name;
-      item.appendChild(text);
+        : getString("chat-codex-not-ready"));
 
-      item.addEventListener("mouseenter", () => {
-        if (!isCurrent) item.style.background = theme.dropdownItemHoverBg;
+    dropdown.textContent = "";
+
+    if (view === "slider" && snap.models.length > 0) {
+      dropdown.style.overflowX = "visible";
+      dropdown.style.overflowY = "visible";
+
+      const supportedEfforts = service.getSupportedReasoningEfforts(selectedId);
+      const ultraCard = createCodexReasoningSlider(doc, theme, {
+        supported: supportedEfforts,
+        selected: service.getEffectiveReasoningEffort(selectedId),
+        modelName: activeModelLabel,
+        tierName: snap.tierName,
+        onChange: (effort) => {
+          service.setSelectedReasoningEffort(effort);
+        },
+        onModelTriggerClick: () => {
+          view = "models";
+          renderView();
+        },
+        onRefreshClick: () => {
+          void service.refreshEnvironment({ force: true }).then(() => {
+            renderView();
+          });
+        },
+        onSettingsClick: () => {
+          onSelected();
+          openCodexSettings();
+        },
       });
-      item.addEventListener("mouseleave", () => {
-        if (!isCurrent) item.style.background = "transparent";
-      });
-      item.addEventListener("click", () => {
-        service.setSelectedModelId(model.modelId);
-        onSelected();
-      });
-      list.appendChild(item);
+      ultraCard.style.borderRadius = "12px";
+      dropdown.appendChild(ultraCard);
+      return;
     }
-  }
 
-  wrapper.appendChild(list);
+    dropdown.style.overflowX = "hidden";
+    dropdown.style.overflowY = "hidden";
 
-  const supportedEfforts = service.getSupportedReasoningEfforts(selectedId);
-  if (supportedEfforts.length > 0) {
-    wrapper.appendChild(
-      createCodexReasoningSlider(
+    const wrapper = createElement(doc, "div", {
+      display: "flex",
+      flexDirection: "column",
+      width: "100%",
+      maxHeight: "inherit",
+      minHeight: "0",
+    });
+
+    const header = createElement(doc, "div", {
+      padding: "7px 10px",
+      fontSize: "11px",
+      fontWeight: "600",
+      color: theme.textSecondary,
+      borderBottom: `1px solid ${theme.borderColor}`,
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "6px",
+    });
+
+    const headerLeft = createElement(doc, "div", {
+      display: "flex",
+      alignItems: "center",
+      gap: "6px",
+      minWidth: "0",
+    });
+
+    if (snap.models.length > 0) {
+      const backBtn = createElement(
         doc,
-        theme,
-        supportedEfforts,
-        service.getEffectiveReasoningEffort(selectedId),
-        (effort) => service.setSelectedReasoningEffort(effort),
-      ),
+        "button",
+        {
+          border: "none",
+          background: "transparent",
+          color: theme.textSecondary,
+          fontSize: "13px",
+          lineHeight: "1",
+          cursor: "pointer",
+          padding: "2px 4px",
+          borderRadius: "4px",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+        },
+        { type: "button", "aria-label": "Back" },
+      );
+      backBtn.textContent = "‹";
+      backBtn.addEventListener("mouseenter", () => {
+        backBtn.style.background = theme.dropdownItemHoverBg;
+        backBtn.style.color = theme.textPrimary;
+      });
+      backBtn.addEventListener("mouseleave", () => {
+        backBtn.style.background = "transparent";
+        backBtn.style.color = theme.textSecondary;
+      });
+      backBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        view = "slider";
+        renderView();
+      });
+      headerLeft.appendChild(backBtn);
+    }
+
+    const headerTitle = createElement(doc, "span", {
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    });
+    const versionSuffix = snap.version ? ` (${snap.version})` : "";
+    headerTitle.textContent = `Codex${versionSuffix}`;
+    headerLeft.appendChild(headerTitle);
+    header.appendChild(headerLeft);
+
+    if (snap.tierName) {
+      const tierBadge = createElement(doc, "span", {
+        fontSize: "10px",
+        fontWeight: "500",
+        padding: "1px 6px",
+        borderRadius: "999px",
+        background: theme.buttonBg,
+        color: theme.textSecondary,
+        flexShrink: "0",
+      });
+      tierBadge.textContent = snap.tierName;
+      header.appendChild(tierBadge);
+    }
+    wrapper.appendChild(header);
+
+    const list = createElement(doc, "div", {
+      minHeight: "0",
+      overflowY: "auto",
+      overflowX: "hidden",
+      flex: "1 1 auto",
+    });
+
+    if (snap.models.length === 0) {
+      const empty = createElement(doc, "div", {
+        padding: "12px",
+        fontSize: "12px",
+        color: theme.textSecondary,
+      });
+      empty.textContent =
+        snap.status === "checking"
+          ? getString("pref-codex-status-detail-checking")
+          : getString("chat-codex-not-ready");
+      list.appendChild(empty);
+    } else {
+      for (const model of snap.models) {
+        const isCurrent = model.modelId === selectedId;
+        const item = createElement(doc, "div", {
+          padding: "8px 12px",
+          fontSize: "12px",
+          cursor: "pointer",
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          background: isCurrent ? theme.dropdownItemHoverBg : "transparent",
+          color: isCurrent ? theme.inputFocusBorderColor : theme.textPrimary,
+        });
+        if (isCurrent) {
+          const check = createElement(doc, "span", {
+            color: theme.inputFocusBorderColor,
+            fontWeight: "700",
+            flexShrink: "0",
+          });
+          check.textContent = "✓";
+          item.appendChild(check);
+        }
+        const text = createElement(doc, "span", {
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        });
+        text.textContent = model.name;
+        item.appendChild(text);
+
+        item.addEventListener("mouseenter", () => {
+          if (!isCurrent) item.style.background = theme.dropdownItemHoverBg;
+        });
+        item.addEventListener("mouseleave", () => {
+          if (!isCurrent) item.style.background = "transparent";
+        });
+        item.addEventListener("click", (event) => {
+          event.stopPropagation();
+          service.setSelectedModelId(model.modelId);
+          view = "slider";
+          renderView();
+        });
+        list.appendChild(item);
+      }
+    }
+
+    wrapper.appendChild(list);
+
+    const footer = createElement(doc, "div", {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: "8px",
+      padding: "6px 10px",
+      borderTop: `1px solid ${theme.borderColor}`,
+      background: theme.buttonBg,
+      flexShrink: "0",
+    });
+
+    const refreshBtn = createElement(
+      doc,
+      "button",
+      {
+        border: "none",
+        background: "transparent",
+        color: theme.textSecondary,
+        fontSize: "11px",
+        cursor: "pointer",
+        padding: "2px 4px",
+      },
+      { type: "button" },
     );
-  }
+    refreshBtn.textContent = getString("chat-codex-refresh-models");
+    refreshBtn.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      await service.refreshEnvironment({ force: true });
+      renderView();
+    });
 
-  const footer = createElement(doc, "div", {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: "8px",
-    padding: "6px 10px",
-    borderTop: `1px solid ${theme.borderColor}`,
-    background: theme.buttonBg,
-    flexShrink: "0",
-  });
+    const settingsBtn = createElement(
+      doc,
+      "button",
+      {
+        border: "none",
+        background: "transparent",
+        color: theme.inputFocusBorderColor,
+        fontSize: "11px",
+        cursor: "pointer",
+        padding: "2px 4px",
+      },
+      { type: "button" },
+    );
+    settingsBtn.textContent = getString("chat-antigravity-open-settings-btn");
+    settingsBtn.addEventListener("click", () => {
+      onSelected();
+      openCodexSettings();
+    });
 
-  const refreshBtn = createElement(doc, "button", {
-    border: "none",
-    background: "transparent",
-    color: theme.textSecondary,
-    fontSize: "11px",
-    cursor: "pointer",
-    padding: "2px 4px",
-  });
-  refreshBtn.textContent = getString("chat-codex-refresh-models");
-  refreshBtn.addEventListener("click", async () => {
-    await service.refreshEnvironment({ force: true });
-    populateCodexModelDropdown(container, dropdown, onSelected);
-  });
+    footer.appendChild(refreshBtn);
+    footer.appendChild(settingsBtn);
+    wrapper.appendChild(footer);
+    dropdown.appendChild(wrapper);
+  };
 
-  const settingsBtn = createElement(doc, "button", {
-    border: "none",
-    background: "transparent",
-    color: theme.inputFocusBorderColor,
-    fontSize: "11px",
-    cursor: "pointer",
-    padding: "2px 4px",
-  });
-  settingsBtn.textContent = getString("chat-antigravity-open-settings-btn");
-  settingsBtn.addEventListener("click", () => {
-    onSelected();
-    openCodexSettings();
-  });
-
-  footer.appendChild(refreshBtn);
-  footer.appendChild(settingsBtn);
-  wrapper.appendChild(footer);
-  dropdown.appendChild(wrapper);
+  renderView();
 }

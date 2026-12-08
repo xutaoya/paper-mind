@@ -2655,6 +2655,57 @@ Missing label should not be parsed.
       }
     });
 
+    it("launches safe external markdown links via Zotero.launchURL and blocks unsafe schemes", function () {
+      const originalZotero = (globalThis as { Zotero?: unknown }).Zotero;
+      const doc = new FakeDocument();
+      const root = new FakeElement(doc, "div");
+      const launched: string[] = [];
+      (globalThis as { Zotero?: unknown }).Zotero = {
+        getMainWindow: () => null,
+        launchURL: (url: string) => {
+          launched.push(url);
+        },
+      };
+
+      try {
+        renderMarkdownToElement(
+          root as unknown as HTMLElement,
+          "[作者的 RGB-IR 评测代码](https://github.com/example/rgb-ir-eval) · [chrome](chrome://zotero/content/tab.xul) · [js](javascript:alert(1))",
+        );
+
+        const anchors: FakeElement[] = [];
+        const collectAnchors = (node: FakeElement): void => {
+          if (node.tagName.toLowerCase() === "a") {
+            anchors.push(node);
+          }
+          for (const child of node.children) {
+            collectAnchors(child);
+          }
+        };
+        collectAnchors(root);
+
+        assert.equal(anchors.length, 2);
+        const safeLink = anchors[0] as FakeElement & {
+          href?: string;
+          title?: string;
+          target?: string;
+          rel?: string;
+        };
+        assert.equal(safeLink.href, "https://github.com/example/rgb-ir-eval");
+        assert.equal(safeLink.title, "https://github.com/example/rgb-ir-eval");
+        assert.equal(safeLink.target, "_blank");
+        assert.equal(safeLink.rel, "noopener noreferrer");
+        assert.equal(safeLink.style.cursor, "pointer");
+
+        safeLink.dispatch("click");
+        anchors[1].dispatch("click");
+
+        assert.deepEqual(launched, ["https://github.com/example/rgb-ir-eval"]);
+      } finally {
+        (globalThis as { Zotero?: unknown }).Zotero = originalZotero;
+      }
+    });
+
     it("ignores a closed preferences window and focuses the reopened pane", function () {
       const originalAddon = (globalThis as { addon?: unknown }).addon;
       const originalZotero = (globalThis as { Zotero?: unknown }).Zotero;

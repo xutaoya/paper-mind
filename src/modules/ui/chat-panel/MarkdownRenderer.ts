@@ -62,6 +62,33 @@ import {
 } from "./SearchActivityElement";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
+const SAFE_EXTERNAL_MARKDOWN_PROTOCOLS = new Set([
+  "http:",
+  "https:",
+  "mailto:",
+]);
+
+function resolveSafeExternalMarkdownHref(
+  rawHref: string | null,
+): string | null {
+  const trimmed = (rawHref || "").trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (!SAFE_EXTERNAL_MARKDOWN_PROTOCOLS.has(parsed.protocol)) {
+      return null;
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+function openExternalMarkdownHref(href: string): void {
+  if (typeof Zotero !== "undefined" && typeof Zotero.launchURL === "function") {
+    Zotero.launchURL(href);
+  }
+}
 
 // Initialize markdown-it with XHTML output
 const md = new MarkdownIt({
@@ -3878,6 +3905,7 @@ export function renderInlineTokens(
       case "link_open": {
         const a = doc.createElementNS(HTML_NS, "a") as HTMLAnchorElement;
         const href = token.attrGet("href");
+        const tokenTitle = token.attrGet("title");
         if (href === AGENT_MAX_PLANNING_ITERATIONS_SETTINGS_HREF) {
           a.href = "#";
           if (options.enableAgentMaxPlanningIterationsSettingsLink) {
@@ -3885,6 +3913,7 @@ export function renderInlineTokens(
               "data-paperchat-settings-target",
               "agent-max-planning-iterations",
             );
+            a.style.cursor = "pointer";
             a.addEventListener("click", (event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -3894,8 +3923,30 @@ export function renderInlineTokens(
             // Internal app actions are inert in untrusted model markdown.
             a.addEventListener("click", (event) => event.preventDefault());
           }
-        } else if (href) {
-          a.href = href;
+        } else {
+          const safeHref = resolveSafeExternalMarkdownHref(href);
+          if (safeHref) {
+            a.href = safeHref;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.title = tokenTitle || safeHref;
+            a.style.cursor = "pointer";
+            a.addEventListener("click", (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const selectedText = doc.defaultView
+                ?.getSelection?.()
+                ?.toString()
+                .trim();
+              if (selectedText) {
+                return;
+              }
+              openExternalMarkdownHref(safeHref);
+            });
+          } else {
+            a.href = "#";
+            a.addEventListener("click", (event) => event.preventDefault());
+          }
         }
         const darkLink = isDarkMode();
         a.style.color = darkLink ? "#58a6ff" : chatColors.markdownLink;

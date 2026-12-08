@@ -1,6 +1,7 @@
 import { assert } from "chai";
 import {
   buildHttpResponse,
+  convertToolDefinitionsToMcp,
   handleZoteroMcpHttpRequest,
   parseHttpRequest,
   type ZoteroMcpToolBridge,
@@ -165,5 +166,48 @@ describe("ZoteroMcpHttpServer protocol helpers", function () {
     const wire = decoder.decode(buildHttpResponse(call));
     assert.include(wire, "HTTP/1.1 200 OK");
     assert.include(wire, "Connection: close");
+  });
+
+  it("annotates read-only Zotero MCP tools with readOnlyHint=true and write tools with readOnlyHint=false", function () {
+    const tools = convertToolDefinitionsToMcp([
+      {
+        type: "function",
+        function: {
+          name: "get_full_text",
+          description: "Read paper full text",
+          parameters: { type: "object", properties: {} },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "create_note",
+          description: "Create Zotero note",
+          parameters: { type: "object", properties: {} },
+        },
+      },
+      {
+        type: "function",
+        function: {
+          name: "unlisted_tool",
+          description: "Should be filtered out",
+          parameters: { type: "object", properties: {} },
+        },
+      },
+    ]);
+
+    assert.equal(tools.length, 2);
+    assert.deepEqual(tools[0].annotations, {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    assert.deepEqual(tools[1].annotations, {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    });
   });
 });

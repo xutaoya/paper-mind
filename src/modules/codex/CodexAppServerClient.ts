@@ -913,11 +913,131 @@ export class CodexAppServerClient {
     }
   }
 
+  private async handleMcpElicitationRequest(
+    requestId: number | string,
+    params: Record<string, unknown>,
+  ): Promise<void> {
+    const threadId = String(params.threadId || "");
+    const turn = this.findTurnState(threadId);
+    const serverName = String(params.serverName || "mcp").trim() || "mcp";
+    const mode = String(params.mode || "").trim();
+    const meta =
+      params._meta && typeof params._meta === "object"
+        ? (params._meta as Record<string, unknown>)
+        : null;
+    const approvalKind = String(meta?.codex_approval_kind || "").trim();
+    const toolName = String(meta?.tool_name || "").trim();
+    const message = String(params.message || "").trim();
+    const requestedSchema =
+      params.requestedSchema && typeof params.requestedSchema === "object"
+        ? (params.requestedSchema as Record<string, unknown>)
+        : null;
+    const schemaProps =
+      requestedSchema?.properties &&
+      typeof requestedSchema.properties === "object"
+        ? Object.keys(requestedSchema.properties as Record<string, unknown>)
+        : [];
+
+    const isApprovalPrompt =
+      approvalKind === "mcp_tool_call" ||
+      (mode === "form" && schemaProps.length === 0);
+
+    if (!isApprovalPrompt) {
+      await this.respond(requestId, {
+        action: "cancel",
+        content: null,
+        _meta: null,
+      });
+      return;
+    }
+
+    const title = toolName
+      ? `${serverName}:${toolName}`
+      : message || `Allow ${serverName} MCP tool`;
+    const rawInput =
+      meta?.tool_params && typeof meta.tool_params === "object"
+        ? (meta.tool_params as Record<string, unknown>)
+        : {
+            serverName,
+            ...(toolName ? { toolName } : {}),
+            ...(message ? { message } : {}),
+          };
+
+    const request: AntigravityPermissionRequest = {
+      sessionId: threadId,
+      toolCall: {
+        toolCallId: String(params.turnId || requestId),
+        title,
+        kind: "mcp",
+        rawInput,
+      },
+      options: [
+        { optionId: "accept", name: "Allow", kind: "allow_once" },
+        {
+          optionId: "acceptForSession",
+          name: "Allow for session",
+          kind: "allow_always",
+        },
+        { optionId: "decline", name: "Deny", kind: "reject_once" },
+      ],
+    };
+
+    let decision: AntigravityPermissionDecision = { outcome: "cancelled" };
+    if (turn?.callbacks.onPermissionRequest) {
+      try {
+        decision = await turn.callbacks.onPermissionRequest(request);
+      } catch {
+        decision = { outcome: "cancelled" };
+      }
+    }
+
+    if (
+      decision.outcome === "selected" &&
+      (decision.optionId === "accept" ||
+        decision.optionId === "acceptForSession")
+    ) {
+      const persistOptions = Array.isArray(meta?.persist)
+        ? meta.persist.map((entry) => String(entry))
+        : [];
+      const responseMeta =
+        decision.optionId === "acceptForSession" &&
+        persistOptions.includes("session")
+          ? { persist: "session" }
+          : null;
+      await this.respond(requestId, {
+        action: "accept",
+        content: {},
+        _meta: responseMeta,
+      });
+      return;
+    }
+
+    if (decision.outcome === "selected" && decision.optionId === "decline") {
+      await this.respond(requestId, {
+        action: "decline",
+        content: null,
+        _meta: null,
+      });
+      return;
+    }
+
+    await this.respond(requestId, {
+      action: "cancel",
+      content: null,
+      _meta: null,
+    });
+  }
+
   private async handleServerRequest(
     requestId: number | string,
     method: string,
     params: Record<string, unknown>,
   ): Promise<void> {
+    if (method === "mcpServer/elicitation/request") {
+      await this.handleMcpElicitationRequest(requestId, params);
+      return;
+    }
+
     if (
       method !== "item/commandExecution/requestApproval" &&
       method !== "item/fileChange/requestApproval"

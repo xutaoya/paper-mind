@@ -32,10 +32,23 @@ export const ZOTERO_MCP_TOOL_ALLOWLIST = new Set<string>([
   "append_to_note",
 ]);
 
+export const ZOTERO_MCP_WRITE_TOOLS = new Set<string>([
+  "create_note",
+  "append_to_note",
+]);
+
+export interface McpToolAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 export interface McpToolSchema {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations?: McpToolAnnotations;
 }
 
 export interface ZoteroMcpContext {
@@ -334,17 +347,26 @@ export function convertToolDefinitionsToMcp(
 ): McpToolSchema[] {
   return definitions
     .filter((def) => ZOTERO_MCP_TOOL_ALLOWLIST.has(def.function.name))
-    .map((def) => ({
-      name: def.function.name,
-      description: def.function.description,
-      inputSchema: {
-        type: "object",
-        properties: def.function.parameters.properties || {},
-        ...(def.function.parameters.required?.length
-          ? { required: def.function.parameters.required }
-          : {}),
-      },
-    }));
+    .map((def) => {
+      const isWrite = ZOTERO_MCP_WRITE_TOOLS.has(def.function.name);
+      return {
+        name: def.function.name,
+        description: def.function.description,
+        inputSchema: {
+          type: "object",
+          properties: def.function.parameters.properties || {},
+          ...(def.function.parameters.required?.length
+            ? { required: def.function.parameters.required }
+            : {}),
+        },
+        annotations: {
+          readOnlyHint: !isWrite,
+          destructiveHint: false,
+          idempotentHint: !isWrite,
+          openWorldHint: false,
+        },
+      };
+    });
 }
 
 function generateBearerToken(): string {

@@ -475,4 +475,147 @@ describe("CodexAppServerClient", function () {
     assert.isTrue(fakeProc.sent.some((m) => m.method === "turn/interrupt"));
     await client.dispose();
   });
+
+  it("handles mcpServer/elicitation/request approvals and non-approval forms with valid schema", async function () {
+    const responses = new Map<number, Record<string, unknown>>();
+    const seenPermissionTitles: string[] = [];
+    let fakeProc!: FakeCodexProcess;
+
+    const spawner: ProcessSpawner = async () => {
+      fakeProc = new FakeCodexProcess((msg, emit) => {
+        if (msg.method === "initialize") {
+          emit({ jsonrpc: "2.0", id: msg.id, result: {} });
+        } else if (msg.method === "thread/start") {
+          emit({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { thread: { id: "thr-mcp" } },
+          });
+        } else if (msg.method === "turn/start") {
+          emit({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { turn: { id: "turn-mcp" } },
+          });
+          queueMicrotask(() => {
+            emit({
+              jsonrpc: "2.0",
+              id: 101,
+              method: "mcpServer/elicitation/request",
+              params: {
+                threadId: "thr-mcp",
+                turnId: "turn-mcp",
+                serverName: "zotero-papermind",
+                mode: "form",
+                _meta: {
+                  codex_approval_kind: "mcp_tool_call",
+                  persist: ["session", "always"],
+                  tool_name: "get_full_text",
+                  tool_params: { itemKey: "ITEM1" },
+                },
+                message: 'Allow zotero-papermind to run "get_full_text"?',
+                requestedSchema: { type: "object", properties: {} },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              id: 102,
+              method: "mcpServer/elicitation/request",
+              params: {
+                threadId: "thr-mcp",
+                turnId: "turn-mcp",
+                serverName: "zotero-papermind",
+                mode: "form",
+                _meta: {
+                  codex_approval_kind: "mcp_tool_call",
+                  persist: ["session"],
+                  tool_name: "create_note",
+                  tool_params: { content: "hi" },
+                },
+                message: 'Allow zotero-papermind to run "create_note"?',
+                requestedSchema: { type: "object", properties: {} },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              id: 103,
+              method: "mcpServer/elicitation/request",
+              params: {
+                threadId: "thr-mcp",
+                turnId: "turn-mcp",
+                serverName: "other-server",
+                mode: "form",
+                _meta: null,
+                message: "Enter API key",
+                requestedSchema: {
+                  type: "object",
+                  properties: { apiKey: { type: "string" } },
+                },
+              },
+            });
+          });
+        } else if (
+          msg.method === undefined &&
+          typeof msg.id === "number" &&
+          msg.result
+        ) {
+          responses.set(msg.id, msg.result as Record<string, unknown>);
+          if (responses.size === 3) {
+            emit({
+              jsonrpc: "2.0",
+              method: "turn/completed",
+              params: {
+                threadId: "thr-mcp",
+                turn: { id: "turn-mcp", status: "completed" },
+              },
+            });
+          }
+        }
+      });
+      return fakeProc;
+    };
+
+    const client = new CodexAppServerClient({
+      binaryPath: "/opt/homebrew/bin/codex",
+      spawner,
+    });
+    const thread = await client.createThread({ cwd: "/tmp/ws" });
+
+    await client.runTurn(
+      thread.threadId,
+      [{ type: "text", text: "Read PDF" }],
+      {
+        callbacks: {
+          onPermissionRequest: async (req) => {
+            seenPermissionTitles.push(req.toolCall.title);
+            if (req.toolCall.title === "zotero-papermind:get_full_text") {
+              return { outcome: "selected", optionId: "acceptForSession" };
+            }
+            return { outcome: "selected", optionId: "decline" };
+          },
+        },
+      },
+    );
+
+    assert.deepEqual(seenPermissionTitles, [
+      "zotero-papermind:get_full_text",
+      "zotero-papermind:create_note",
+    ]);
+    assert.deepEqual(responses.get(101), {
+      action: "accept",
+      content: {},
+      _meta: { persist: "session" },
+    });
+    assert.deepEqual(responses.get(102), {
+      action: "decline",
+      content: null,
+      _meta: null,
+    });
+    assert.deepEqual(responses.get(103), {
+      action: "cancel",
+      content: null,
+      _meta: null,
+    });
+    await client.dispose();
+  });
 });
