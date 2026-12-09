@@ -2259,6 +2259,81 @@
   margin: 4px 0;
 }
 
+/* Compact progressive indentation for nested Markdown lists in narrow chat sidebars */
+.chat-content ul,
+.chat-content ol {
+  margin: 4px 0 8px;
+  padding-inline-start: 1.15em;
+}
+
+.chat-content ol {
+  padding-inline-start: 1.45em;
+}
+
+.chat-content li {
+  margin: 3px 0;
+}
+
+.chat-content li > p {
+  margin: 3px 0;
+}
+
+.chat-content li > ul,
+.chat-content li > ol {
+  margin: 4px 0;
+  padding-inline-start: 1.05em;
+}
+
+.chat-content li > ol {
+  padding-inline-start: 1.3em;
+}
+
+.chat-content li li > ul,
+.chat-content li li > ol {
+  padding-inline-start: 0.9em;
+}
+
+.chat-content li li > ol {
+  padding-inline-start: 1.1em;
+}
+
+/* Reclaim horizontal width for display math, tables, and code blocks inside nested lists */
+.chat-content li > .md-math-scroll,
+.chat-content li > p > .md-math-scroll,
+.chat-content li > pre {
+  box-sizing: border-box;
+  margin-inline-start: -1.05em !important;
+  max-width: none !important;
+}
+
+.chat-content li > .md-table-scroll {
+  margin-inline-start: -1.05em !important;
+  width: calc(100% + 1.05em) !important;
+  max-width: none !important;
+}
+
+.chat-content li li > .md-math-scroll,
+.chat-content li li > p > .md-math-scroll,
+.chat-content li li > pre {
+  margin-inline-start: -2.05em !important;
+}
+
+.chat-content li li > .md-table-scroll {
+  margin-inline-start: -2.05em !important;
+  width: calc(100% + 2.05em) !important;
+}
+
+.chat-content li li li > .md-math-scroll,
+.chat-content li li li > p > .md-math-scroll,
+.chat-content li li li > pre {
+  margin-inline-start: -2.85em !important;
+}
+
+.chat-content li li li > .md-table-scroll {
+  margin-inline-start: -2.85em !important;
+  width: calc(100% + 2.85em) !important;
+}
+
 .md-link {
   color: #6b7280;
   text-decoration: underline;
