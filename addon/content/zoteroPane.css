@@ -1869,6 +1869,64 @@
   flex-shrink: 0;
 }
 
+.paperchat-history-gap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  margin: 6px auto 12px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(15, 23, 42, 0.035);
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.paperchat-history-gap:hover {
+  background: rgba(15, 23, 42, 0.075);
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #334155;
+}
+
+.paperchat-history-gap:active {
+  background: rgba(15, 23, 42, 0.11);
+}
+
+.paperchat-history-gap:focus-visible {
+  outline: 2px solid #7ba5f7;
+  outline-offset: 2px;
+}
+
+#chat-container[data-theme="dark"] .paperchat-history-gap,
+.chat-container[data-theme="dark"] .paperchat-history-gap {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #a1a1aa;
+}
+
+#chat-container[data-theme="dark"] .paperchat-history-gap:hover,
+.chat-container[data-theme="dark"] .paperchat-history-gap:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #e4e4e7;
+}
+
+#chat-container[data-theme="dark"] .paperchat-history-gap:active,
+.chat-container[data-theme="dark"] .paperchat-history-gap:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
 /* Empty State */
 .empty-state {
   display: flex;
@@ -3531,9 +3589,16 @@
   color: #a1a1aa;
 }
 
-.chat-container[data-theme="dark"] .paperchat-agent-activity-summary:hover,
-.paperchat-agent-activity--dark .paperchat-agent-activity-summary:hover {
+.chat-container[data-theme="dark"]
+  .paperchat-agent-activity-summary:hover:not(:disabled),
+.paperchat-agent-activity--dark
+  .paperchat-agent-activity-summary:hover:not(:disabled) {
   color: #e4e4e7;
+}
+
+.paperchat-agent-activity-summary[data-agent-activity-static="true"] {
+  cursor: default;
+  opacity: 1;
 }
 
 .paperchat-tool-call-dot.is-calling {

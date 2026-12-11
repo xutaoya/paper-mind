@@ -93,11 +93,17 @@ const STRONG_EMPHASIS_FOLLOW_PATTERN =
 const STRONG_EMPHASIS_CJK_LEAD_PATTERN =
   /^[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/u;
 const STRONG_EMPHASIS_PUNCTUATION_LEAD_PATTERN = /^[\p{P}\p{S}]/u;
+const STRONG_EMPHASIS_WORD_CHAR_PATTERN = /^[\p{L}\p{N}]/u;
+// eslint-disable-next-line no-control-regex
+const STRONG_EMPHASIS_INLINE_CODE_LEAD_PATTERN = /^\x00PRESERVE_INLINE_\d+\x00/;
+const STRONG_EMPHASIS_INLINE_CODE_TRAIL_PATTERN =
+  // eslint-disable-next-line no-control-regex
+  /\x00PRESERVE_INLINE_\d+\x00$/;
 
 /**
  * markdown-it can leave ** literals at CJK/punctuation boundaries, including
- * punctuation-led labels immediately after CJK prose. Only rewrite those spans
- * so ordinary bold does not become extra HTML on every message.
+ * punctuation-led labels and inline code immediately adjacent to CJK/word prose.
+ * Only rewrite those spans so ordinary bold does not become extra HTML on every message.
  */
 export function preserveStrongEmphasisAsHtml(content: string): string {
   if (!content.includes("**")) {
@@ -122,7 +128,16 @@ export function preserveStrongEmphasisAsHtml(content: string): string {
       const before = source.slice(Math.max(0, offset - 1), offset);
       if (
         STRONG_EMPHASIS_CJK_LEAD_PATTERN.test(before) &&
-        STRONG_EMPHASIS_PUNCTUATION_LEAD_PATTERN.test(trimmed)
+        (STRONG_EMPHASIS_PUNCTUATION_LEAD_PATTERN.test(trimmed) ||
+          STRONG_EMPHASIS_INLINE_CODE_LEAD_PATTERN.test(trimmed))
+      ) {
+        return `<strong>${escapeHtmlText(trimmed)}</strong>`;
+      }
+      if (
+        (STRONG_EMPHASIS_WORD_CHAR_PATTERN.test(before) &&
+          STRONG_EMPHASIS_INLINE_CODE_LEAD_PATTERN.test(trimmed)) ||
+        (STRONG_EMPHASIS_WORD_CHAR_PATTERN.test(after) &&
+          STRONG_EMPHASIS_INLINE_CODE_TRAIL_PATTERN.test(trimmed))
       ) {
         return `<strong>${escapeHtmlText(trimmed)}</strong>`;
       }

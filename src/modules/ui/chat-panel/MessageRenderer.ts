@@ -70,6 +70,10 @@ const CHAT_HISTORY_BOTTOM_STICKY_THRESHOLD = 24;
 const MESSAGE_RENDER_SYNC_TAIL = 2;
 const MESSAGE_RENDER_EAGER_MAX_COUNT = 6;
 const MESSAGE_RENDER_EAGER_MAX_CHARS = 6000;
+const HISTORY_CLICK_BATCH_COUNT = 6;
+const HISTORY_CLICK_BATCH_MAX_CHARS = 14_000;
+const HISTORY_SCROLL_PRELOAD_MARGIN_PX = 160;
+const HISTORY_PRESERVE_WINDOW_MAX_COUNT = 24;
 const HISTORY_LOAD_OLDER_ID = "paperchat-history-load-older";
 const CHAT_HISTORY_AUTO_SCROLL_ATTR = "data-auto-scroll";
 const CHAT_SCROLL_BOTTOM_BUTTON_ID = "chat-scroll-bottom-btn";
@@ -115,7 +119,9 @@ interface HistoryGap {
 interface PendingHistoryRender {
   cancelled: boolean;
   cancelLoadFrame: (() => void) | null;
+  pendingClickLoad: boolean;
   scrollHandler: (() => void) | null;
+  wheelHandler: ((event: WheelEvent) => void) | null;
   presentations: ChatMessagePresentation[];
   gaps: HistoryGap[];
   lastScrollTop: number;
@@ -194,6 +200,14 @@ export function cancelPendingHistoryRender(chatHistory: HTMLElement): void {
   pending.cancelLoadFrame?.();
   if (pending.scrollHandler) {
     chatHistory.removeEventListener("scroll", pending.scrollHandler);
+    pending.scrollHandler = null;
+  }
+  if (pending.wheelHandler) {
+    chatHistory.removeEventListener(
+      "wheel",
+      pending.wheelHandler as EventListener,
+    );
+    pending.wheelHandler = null;
   }
   pendingHistoryRenders.delete(chatHistory);
 }
@@ -1088,10 +1102,26 @@ export function createMessageElement(
   } else {
     const isReasoningStreaming =
       isLastAssistant && msg.streamingState === "in_progress";
+    const effectiveReasoningTokens =
+      msg.reasoningTokens ?? msg.turnUsage?.reasoningTokens;
+    const effectiveTurnUsage =
+      msg.turnUsage ||
+      (typeof effectiveReasoningTokens === "number" &&
+        effectiveReasoningTokens > 0)
+        ? {
+            ...(msg.turnUsage || {}),
+            ...(typeof effectiveReasoningTokens === "number" &&
+            effectiveReasoningTokens > 0 &&
+            msg.turnUsage?.reasoningTokens == null
+              ? { reasoningTokens: effectiveReasoningTokens }
+              : {}),
+          }
+        : undefined;
     const hasAgentActivity = messageHasAgentActivityContent(
       msg.reasoning,
       msg.content,
       isReasoningStreaming,
+      effectiveReasoningTokens,
     );
 
     // Render assistant message as markdown
@@ -1169,7 +1199,7 @@ export function createMessageElement(
         isWorking: isReasoningStreaming,
         activityStartedAt: renderOptions.activityStartedAt,
         activityEndedAt: isReasoningStreaming ? undefined : msg.timestamp,
-        turnUsage: msg.turnUsage,
+        turnUsage: effectiveTurnUsage,
         hideToolActivityRows: chatContainer
           ? isDockedExecutionPlanVisible(chatContainer)
           : false,
@@ -1177,7 +1207,11 @@ export function createMessageElement(
       if (
         isReasoningStreaming &&
         !msg.reasoning &&
-        !msg.content.includes("<tool-call")
+        !msg.content.includes("<tool-call") &&
+        !(
+          typeof effectiveReasoningTokens === "number" &&
+          effectiveReasoningTokens > 0
+        )
       ) {
         activityPanel.style.display = "none";
       }
@@ -1978,26 +2012,11 @@ function shouldEagerRenderHistory(
   return true;
 }
 
-function createLoadOlderControl(
-  doc: Document,
-  theme: ThemeColors,
-): HTMLElement {
+function createLoadOlderControl(doc: Document): HTMLElement {
   return createElement(
     doc,
     "button",
-    {
-      display: "flex",
-      width: "100%",
-      boxSizing: "border-box",
-      border: "none",
-      background: "transparent",
-      color: theme.textMuted,
-      fontSize: "12px",
-      lineHeight: "1.4",
-      padding: "10px 8px",
-      cursor: "pointer",
-      justifyContent: "center",
-    },
+    {},
     {
       class: "paperchat-history-gap",
       type: "button",
@@ -2005,52 +2024,172 @@ function createLoadOlderControl(
   );
 }
 
+function formatHistoryGapLabel(start: number, end: number): string {
+  const count = Math.max(0, end - start);
+  const countKey =
+    start === 0
+      ? "chat-history-load-older-count"
+      : "chat-history-load-gap-count";
+  const fallbackKey =
+    start === 0 ? "chat-history-load-older" : "chat-history-load-gap";
+  if (count > 0) {
+    const localized = getString(countKey, { args: { count } });
+    if (localized && localized !== `paperchat-${countKey}`) {
+      return localized;
+    }
+  }
+  return getString(fallbackKey);
+}
+
+function resolveClickGapRange(
+  presentations: readonly ChatMessagePresentation[],
+  gap: Pick<HistoryGap, "start" | "end">,
+): { start: number; end: number } {
+  const total = gap.end - gap.start;
+  if (total <= 1) {
+    return { start: gap.start, end: gap.end };
+  }
+
+  if (gap.start === 0) {
+    let rangeStart = gap.end;
+    let chars = 0;
+    while (
+      rangeStart > gap.start &&
+      gap.end - rangeStart < HISTORY_CLICK_BATCH_COUNT
+    ) {
+      const candidate = presentations[rangeStart - 1];
+      const len = candidate?.message.content?.length || 0;
+      if (rangeStart < gap.end && chars + len > HISTORY_CLICK_BATCH_MAX_CHARS) {
+        break;
+      }
+      rangeStart -= 1;
+      chars += len;
+    }
+    // Keep a user question paired with its assistant reply when loading upwards.
+    if (
+      rangeStart > gap.start &&
+      presentations[rangeStart]?.message.role === "assistant" &&
+      presentations[rangeStart - 1]?.message.role === "user"
+    ) {
+      rangeStart -= 1;
+    }
+    // Avoid leaving a single orphan message behind another click.
+    if (rangeStart - gap.start === 1) {
+      rangeStart = gap.start;
+    }
+    return { start: rangeStart, end: gap.end };
+  }
+
+  let rangeEnd = gap.start;
+  let chars = 0;
+  while (
+    rangeEnd < gap.end &&
+    rangeEnd - gap.start < HISTORY_CLICK_BATCH_COUNT
+  ) {
+    const candidate = presentations[rangeEnd];
+    const len = candidate?.message.content?.length || 0;
+    if (rangeEnd > gap.start && chars + len > HISTORY_CLICK_BATCH_MAX_CHARS) {
+      break;
+    }
+    rangeEnd += 1;
+    chars += len;
+  }
+  // Keep a user question paired with its following assistant reply in middle gaps.
+  if (
+    rangeEnd < gap.end &&
+    presentations[rangeEnd - 1]?.message.role === "user" &&
+    presentations[rangeEnd]?.message.role === "assistant"
+  ) {
+    rangeEnd += 1;
+  }
+  if (gap.end - rangeEnd === 1) {
+    rangeEnd = gap.end;
+  }
+  return { start: gap.start, end: rangeEnd };
+}
+
 function createHistoryGap(
   chatHistory: HTMLElement,
-  pending: PendingHistoryRender,
   start: number,
   end: number,
 ): HistoryGap {
-  const control = createLoadOlderControl(
-    chatHistory.ownerDocument,
-    pending.theme,
-  );
+  const control = createLoadOlderControl(chatHistory.ownerDocument);
   if (start === 0) control.setAttribute("id", HISTORY_LOAD_OLDER_ID);
-  control.textContent = getString(
-    start === 0 ? "chat-history-load-older" : "chat-history-load-gap",
-  );
+  control.setAttribute("data-gap-start", String(start));
+  control.setAttribute("data-gap-end", String(end));
+  control.setAttribute("data-gap-remaining", String(Math.max(0, end - start)));
+  control.textContent = formatHistoryGapLabel(start, end);
   const gap = { start, end, control };
   control.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
     // Do not retain a cancelled session's presentation array through its button.
     const current = pendingHistoryRenders.get(chatHistory);
-    if (current?.gaps.some((entry) => entry.control === control)) {
-      scheduleGapLoad(chatHistory, current, start === 0 ? end - 1 : start);
-    }
+    const activeGap = current?.gaps.find((entry) => entry.control === control);
+    if (!current || !activeGap) return;
+    chatHistory.setAttribute(CHAT_HISTORY_AUTO_SCROLL_ATTR, "false");
+    const batch = resolveClickGapRange(current.presentations, activeGap);
+    const revealAtTop = activeGap.start === 0 && chatHistory.scrollTop <= 48;
+    scheduleGapLoadRange(
+      chatHistory,
+      current,
+      batch.start,
+      batch.end,
+      revealAtTop ? "reveal-start" : "preserve",
+      true,
+    );
   });
   return gap;
 }
 
-/** Insert just one missing message, leaving unrelated history as small gaps. */
-function renderHistoryMessage(
+type HistoryScrollMode = "preserve" | "reveal-start" | "none";
+
+function cleanupPendingHistoryListeners(
   chatHistory: HTMLElement,
   pending: PendingHistoryRender,
-  index: number,
-  preserveScroll = true,
+): void {
+  pending.cancelLoadFrame?.();
+  pending.cancelLoadFrame = null;
+  pending.pendingClickLoad = false;
+  if (pending.scrollHandler) {
+    chatHistory.removeEventListener("scroll", pending.scrollHandler);
+    pending.scrollHandler = null;
+  }
+  if (pending.wheelHandler) {
+    chatHistory.removeEventListener(
+      "wheel",
+      pending.wheelHandler as EventListener,
+    );
+    pending.wheelHandler = null;
+  }
+  pendingHistoryRenders.delete(chatHistory);
+}
+
+/** Insert a contiguous range of missing messages from one gap, keeping surrounding gaps intact. */
+function renderHistoryRange(
+  chatHistory: HTMLElement,
+  pending: PendingHistoryRender,
+  rawStart: number,
+  rawEnd: number,
+  scrollMode: HistoryScrollMode = "preserve",
 ): boolean {
   if (pending.cancelled || pendingHistoryRenders.get(chatHistory) !== pending)
     return false;
+  if (rawEnd <= rawStart) return false;
   const gapIndex = pending.gaps.findIndex(
-    (gap) => index >= gap.start && index < gap.end,
+    (gap) => rawStart >= gap.start && rawStart < gap.end,
   );
   if (gapIndex < 0) return false;
   const gap = pending.gaps[gapIndex];
+  const rangeStart = Math.max(gap.start, rawStart);
+  const rangeEnd = Math.min(gap.end, rawEnd);
+  if (rangeEnd <= rangeStart) return false;
+
   const doc = chatHistory.ownerDocument;
   const fragment = doc.createDocumentFragment();
   const replacements: HistoryGap[] = [];
-  if (gap.start < index) {
-    const before = createHistoryGap(chatHistory, pending, gap.start, index);
+  if (gap.start < rangeStart) {
+    const before = createHistoryGap(chatHistory, gap.start, rangeStart);
     replacements.push(before);
     fragment.appendChild(before.control);
   }
@@ -2058,21 +2197,25 @@ function renderHistoryMessage(
     doc,
     fragment,
     pending.presentations,
-    index,
-    index + 1,
+    rangeStart,
+    rangeEnd,
     pending.lastAssistantIndex,
-    index > 0 ? pending.presentations[index - 1]?.message.timestamp : undefined,
+    rangeStart > 0
+      ? pending.presentations[rangeStart - 1]?.message.timestamp
+      : undefined,
     pending.theme,
     pending.retryableErrorMessageId,
     pending.onReroll,
     pending.onRerollError,
     pending.renderOptions,
   );
-  if (index + 1 < gap.end) {
-    const after = createHistoryGap(chatHistory, pending, index + 1, gap.end);
+  if (rangeEnd < gap.end) {
+    const after = createHistoryGap(chatHistory, rangeEnd, gap.end);
     replacements.push(after);
     fragment.appendChild(after.control);
   }
+
+  const preserveScroll = scrollMode === "preserve";
   const viewportTop = preserveScroll
     ? chatHistory.getBoundingClientRect().top
     : 0;
@@ -2084,37 +2227,62 @@ function renderHistoryMessage(
       )
     : undefined;
   const anchorTop = anchor?.getBoundingClientRect().top ?? 0;
+
   chatHistory.insertBefore(fragment, gap.control);
   gap.control.remove();
   pending.gaps.splice(gapIndex, 1, ...replacements);
-  // Account for native scroll anchoring too. Loading below a short target must
-  // not push it offscreen, and loading above it must keep the same visible text.
-  if (anchor)
+
+  if (scrollMode === "reveal-start") {
+    chatHistory.scrollTop = 0;
+  } else if (anchor) {
+    // Account for native scroll anchoring too. Loading below a short target must
+    // not push it offscreen, and loading above it must keep the same visible text.
     chatHistory.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+  }
   pending.lastScrollTop = chatHistory.scrollTop;
+  updateChatHistoryScrollBottomButton(chatHistory);
+
   if (pending.gaps.length === 0) {
-    pending.cancelLoadFrame?.();
-    pending.cancelLoadFrame = null;
-    if (pending.scrollHandler) {
-      chatHistory.removeEventListener("scroll", pending.scrollHandler);
-      pending.scrollHandler = null;
-    }
-    pendingHistoryRenders.delete(chatHistory);
+    cleanupPendingHistoryListeners(chatHistory, pending);
   }
   return true;
 }
 
-function scheduleGapLoad(
+/** Insert just one missing message, leaving unrelated history as small gaps. */
+function renderHistoryMessage(
   chatHistory: HTMLElement,
   pending: PendingHistoryRender,
   index: number,
+  preserveScroll = true,
+): boolean {
+  return renderHistoryRange(
+    chatHistory,
+    pending,
+    index,
+    index + 1,
+    preserveScroll ? "preserve" : "none",
+  );
+}
+
+function scheduleGapLoadRange(
+  chatHistory: HTMLElement,
+  pending: PendingHistoryRender,
+  start: number,
+  end: number,
+  scrollMode: HistoryScrollMode = "preserve",
+  fromClick = false,
 ): void {
+  if (!fromClick && pending.pendingClickLoad) {
+    return;
+  }
   pending.cancelLoadFrame?.();
+  pending.pendingClickLoad = fromClick;
   pending.cancelLoadFrame = scheduleChatFrame(
     chatHistory.ownerDocument.defaultView,
     () => {
       pending.cancelLoadFrame = null;
-      renderHistoryMessage(chatHistory, pending, index);
+      pending.pendingClickLoad = false;
+      renderHistoryRange(chatHistory, pending, start, end, scrollMode);
     },
   );
 }
@@ -2128,20 +2296,48 @@ function attachLazyHistoryLoader(
     if (chatHistory.scrollTop === pending.lastScrollTop) return;
     pending.lastScrollTop = chatHistory.scrollTop;
     const viewport = chatHistory.getBoundingClientRect();
+    const preloadMargin =
+      viewport.height > 0 ? HISTORY_SCROLL_PRELOAD_MARGIN_PX : 0;
     const visible = pending.gaps.filter(({ control }) => {
       const rect = control.getBoundingClientRect();
-      return rect.bottom >= viewport.top && rect.top <= viewport.bottom;
+      return (
+        rect.bottom >= viewport.top - preloadMargin &&
+        rect.top <= viewport.bottom + preloadMargin
+      );
     });
     const gap = movingDown ? visible[0] : visible.at(-1);
-    if (gap)
-      scheduleGapLoad(
+    if (gap) {
+      const targetIndex = movingDown ? gap.start : gap.end - 1;
+      scheduleGapLoadRange(
         chatHistory,
         pending,
-        movingDown ? gap.start : gap.end - 1,
+        targetIndex,
+        targetIndex + 1,
+        "preserve",
+        false,
       );
+    }
+  };
+  const wheelHandler = (event: WheelEvent) => {
+    if (event.deltaY >= 0 || chatHistory.scrollTop > 2) return;
+    const topGap = pending.gaps.find((gap) => gap.start === 0);
+    if (!topGap) return;
+    chatHistory.setAttribute(CHAT_HISTORY_AUTO_SCROLL_ATTR, "false");
+    scheduleGapLoadRange(
+      chatHistory,
+      pending,
+      topGap.end - 1,
+      topGap.end,
+      "preserve",
+      false,
+    );
   };
   pending.scrollHandler = scrollHandler;
+  pending.wheelHandler = wheelHandler;
   chatHistory.addEventListener("scroll", scrollHandler, { passive: true });
+  chatHistory.addEventListener("wheel", wheelHandler as EventListener, {
+    passive: true,
+  });
 }
 
 function cancelPendingMessageNavigation(chatHistory: HTMLElement): void {
@@ -2233,6 +2429,23 @@ export function renderMessages(
   bindHistoryClickDelegation(chatHistory);
   historyClickActions.set(chatHistory, renderOptions);
   const shouldScrollToBottom = shouldAutoScrollChatHistory(chatHistory);
+  let preservedAnchorId: string | null = null;
+  let preservedAnchorOffset = 0;
+  if (!shouldScrollToBottom && chatHistory.children.length > 0) {
+    const historyTop = chatHistory.getBoundingClientRect().top;
+    const messageChildren = Array.from(chatHistory.children).filter((child) =>
+      child.hasAttribute("data-message-id"),
+    );
+    const visibleAnchor =
+      messageChildren.find(
+        (child) => child.getBoundingClientRect().bottom > historyTop,
+      ) ?? messageChildren[0];
+    if (visibleAnchor) {
+      preservedAnchorId = visibleAnchor.getAttribute("data-message-id");
+      preservedAnchorOffset =
+        visibleAnchor.getBoundingClientRect().top - historyTop;
+    }
+  }
 
   chatHistory.textContent = "";
 
@@ -2257,9 +2470,21 @@ export function renderMessages(
   }
 
   const eager = shouldEagerRenderHistory(presentations);
-  const syncStart = eager
+  let syncStart = eager
     ? 0
     : Math.max(0, presentations.length - MESSAGE_RENDER_SYNC_TAIL);
+  if (preservedAnchorId && syncStart > 0) {
+    const anchorIndex = presentations.findIndex(
+      (entry) => entry.message.id === preservedAnchorId,
+    );
+    if (
+      anchorIndex >= 0 &&
+      anchorIndex < syncStart &&
+      presentations.length - anchorIndex <= HISTORY_PRESERVE_WINDOW_MAX_COUNT
+    ) {
+      syncStart = anchorIndex;
+    }
+  }
   const tailFragment = doc.createDocumentFragment();
   appendPresentationRange(
     doc,
@@ -2277,7 +2502,20 @@ export function renderMessages(
   );
   chatHistory.appendChild(tailFragment);
 
+  const restorePreservedScrollAnchor = (): void => {
+    if (shouldScrollToBottom || !preservedAnchorId) return;
+    const restored = findRenderedMessageElement(chatHistory, preservedAnchorId);
+    if (!restored) return;
+    const historyTop = chatHistory.getBoundingClientRect().top;
+    const delta =
+      restored.getBoundingClientRect().top - historyTop - preservedAnchorOffset;
+    if (delta !== 0) {
+      chatHistory.scrollTop = Math.max(0, chatHistory.scrollTop + delta);
+    }
+  };
+
   if (syncStart === 0) {
+    restorePreservedScrollAnchor();
     finishHistoryRender(
       chatHistory,
       shouldScrollToBottom,
@@ -2289,7 +2527,9 @@ export function renderMessages(
   const pending: PendingHistoryRender = {
     cancelled: false,
     cancelLoadFrame: null,
+    pendingClickLoad: false,
     scrollHandler: null,
+    wheelHandler: null,
     presentations,
     gaps: [],
     lastScrollTop: chatHistory.scrollTop,
@@ -2301,10 +2541,11 @@ export function renderMessages(
     renderOptions,
   };
   pendingHistoryRenders.set(chatHistory, pending);
-  const gap = createHistoryGap(chatHistory, pending, 0, syncStart);
+  const gap = createHistoryGap(chatHistory, 0, syncStart);
   pending.gaps.push(gap);
   chatHistory.insertBefore(gap.control, chatHistory.firstChild);
   attachLazyHistoryLoader(chatHistory, pending);
+  restorePreservedScrollAnchor();
   finishHistoryRender(
     chatHistory,
     shouldScrollToBottom,

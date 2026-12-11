@@ -204,18 +204,21 @@ const panelInitializations = new WeakMap<HTMLElement, object>();
 let callbackContainer: HTMLElement | null = null;
 const quotedMessageNavigationGenerations = new WeakMap<HTMLElement, number>();
 
-function cancelPendingStreamingTextRender(container: HTMLElement): void {
-  const state = streamingTextRenderStates.get(container);
-  if (state?.timeoutId) {
-    clearTimeout(state.timeoutId);
-  }
-  streamingTextRenderStates.delete(container);
+function cancelPendingHistoryRenderForContainer(container: HTMLElement): void {
   const chatHistory = container.querySelector(
     "#chat-history",
   ) as HTMLElement | null;
   if (chatHistory) {
     cancelPendingHistoryRender(chatHistory);
   }
+}
+
+function cancelPendingStreamingTextRender(container: HTMLElement): void {
+  const state = streamingTextRenderStates.get(container);
+  if (state?.timeoutId) {
+    clearTimeout(state.timeoutId);
+  }
+  streamingTextRenderStates.delete(container);
 }
 
 function renderStreamingTextNow(
@@ -1858,6 +1861,7 @@ function cleanupPanelIntegrations(
     return;
   }
   cancelPendingStreamingTextRender(container);
+  cancelPendingHistoryRenderForContainer(container);
   clearContextWindowUsageRefresh(container);
   clearApprovalTransition(getApprovalPanel(container));
   const tabTimer = tabChatRefreshTimers.get(container);

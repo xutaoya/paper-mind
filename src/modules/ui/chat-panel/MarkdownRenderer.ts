@@ -739,11 +739,19 @@ export function messageHasAgentActivityContent(
   reasoning: string | undefined,
   content: string,
   isStreaming: boolean,
+  reasoningTokens?: number,
 ): boolean {
   if (reasoning?.trim()) {
     return true;
   }
   if (content.includes("<tool-call")) {
+    return true;
+  }
+  if (
+    typeof reasoningTokens === "number" &&
+    Number.isFinite(reasoningTokens) &&
+    reasoningTokens > 0
+  ) {
     return true;
   }
   return isStreaming;
@@ -2546,7 +2554,7 @@ function preprocessMathDelimiters(content: string): string {
     });
     processed = processed.replace(/`[^`]+`/g, (match) => {
       preserved.push(match);
-      return `\x00PRESERVE_${preserved.length - 1}\x00`;
+      return `\x00PRESERVE_INLINE_${preserved.length - 1}\x00`;
     });
   }
 
@@ -2568,7 +2576,7 @@ function preprocessMathDelimiters(content: string): string {
   if (preserved.length > 0) {
     processed = processed.replace(
       // eslint-disable-next-line no-control-regex
-      /\x00PRESERVE_(\d+)\x00/g,
+      /\x00PRESERVE_(?:INLINE_)?(\d+)\x00/g,
       (_, idx) => preserved[parseInt(idx)],
     );
   }

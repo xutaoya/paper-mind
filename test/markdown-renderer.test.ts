@@ -349,6 +349,35 @@ describe("Markdown rendering", function () {
       assert.include(collectRenderedText(root), "下面按数据流顺序逐块拆解。");
     });
 
+    it("renders bold inline code immediately adjacent to CJK or word prose without literal asterisks", function () {
+      const originalZotero = (globalThis as { Zotero?: unknown }).Zotero;
+      (globalThis as { Zotero?: unknown }).Zotero = {
+        getMainWindow: () => null,
+      };
+      try {
+        const doc = new FakeDocument();
+        const root = new FakeElement(doc, "div");
+        renderMarkdownToElement(
+          root as unknown as HTMLElement,
+          "5 号座位在逆变形场里必须填**`-3`**。读到的是相反数**`-1`**! 再对比**`-3`**和**`-1`**。",
+          "emphasis-bold-inline-code",
+        );
+        assert.notInclude(collectRenderedText(root), "**");
+        const strongCodes: string[] = [];
+        function collectStrongCodes(node: FakeElement): void {
+          if (node.tagName === "strong") {
+            const code = findElementByTagName(node, "code");
+            if (code) strongCodes.push(collectRenderedText(code));
+          }
+          node.children.forEach(collectStrongCodes);
+        }
+        collectStrongCodes(root);
+        assert.deepEqual(strongCodes, ["-3", "-1", "-3", "-1"]);
+      } finally {
+        (globalThis as { Zotero?: unknown }).Zotero = originalZotero;
+      }
+    });
+
     it("keeps parenthesized bold examples literal inside code", function () {
       const originalZotero = (globalThis as { Zotero?: unknown }).Zotero;
       (globalThis as { Zotero?: unknown }).Zotero = {

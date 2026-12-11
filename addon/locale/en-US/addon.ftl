@@ -314,6 +314,7 @@ paperchat-chat-agent-activity-summary-mixed = Thought and ran { $tools } tools �
 paperchat-chat-agent-activity-searching-web = Searching the web...
 paperchat-chat-agent-activity-searching-scholarly = Searching scholarly sources...
 
+paperchat-chat-agent-activity-reasoning-token-suffix = · { $tokens } reasoning tokens
 paperchat-chat-agent-activity-token-suffix = · { $tokens } tokens
 paperchat-chat-agent-activity-token-estimate-title = Live estimate while generating; finalized using provider-reported usage.
 
@@ -329,7 +330,9 @@ paperchat-chat-tool-result-output-label = Result
 paperchat-chat-history-title = Chat { $time }
 
 paperchat-chat-history-load-older = Load earlier messages
+paperchat-chat-history-load-older-count = Load earlier messages ({ $count } remaining)
 paperchat-chat-history-load-gap = Load messages in between
+paperchat-chat-history-load-gap-count = Load messages in between ({ $count } remaining)
 
 paperchat-guide-toolbar-title = Start Chatting with AI
 

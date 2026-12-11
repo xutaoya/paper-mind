@@ -618,6 +618,65 @@ describe("chat message exact navigation", function () {
       assert.deepEqual(ids(), ["message-197", "message-198", "message-199"]);
       assert.equal(doc.frames.size, 0);
     });
+
+    it("reveals a batch of earlier messages when clicking Load earlier messages at the top and resists passive scroll clobbering", function () {
+      history.scrollTop = 0;
+      const control = history.querySelector(".paperchat-history-gap")!;
+      assert.equal(control.getAttribute("data-gap-remaining"), "198");
+      control.listeners.get("click")![0]({
+        preventDefault() {},
+        stopPropagation() {},
+      });
+      assert.equal(history.getAttribute("data-auto-scroll"), "false");
+      // Passive scroll on the same frame must not override the explicit click load.
+      const scroll = history.listeners.get("scroll")![0];
+      history.scrollTop = 2;
+      scroll({});
+      doc.flushFrame();
+      assert.deepEqual(ids(), [
+        "message-192",
+        "message-193",
+        "message-194",
+        "message-195",
+        "message-196",
+        "message-197",
+        "message-198",
+        "message-199",
+      ]);
+      // Scroll reveals the newly loaded batch at the top and updates remaining count.
+      assert.equal(history.scrollTop, 0);
+      const nextControl = history.querySelector(".paperchat-history-gap")!;
+      assert.equal(nextControl.getAttribute("data-gap-remaining"), "192");
+    });
+
+    it("loads earlier messages when wheeling upward at scrollTop 0 and cleans up wheel listener", function () {
+      history.scrollTop = 0;
+      const wheel = history.listeners.get("wheel")?.[0];
+      assert.isFunction(wheel);
+      wheel!({ deltaY: -40 });
+      doc.flushFrame();
+      assert.deepEqual(ids(), ["message-197", "message-198", "message-199"]);
+      cancelPendingHistoryRender(asElement(history));
+      assert.lengthOf(history.listeners.get("wheel") || [], 0);
+    });
+
+    it("preserves user's loaded earlier messages when same session re-renders while scrolled up", function () {
+      messages = messages.slice(0, 12);
+      renderMessages(asElement(history), null, messages, darkTheme);
+      history.scrollTop = 0;
+      const control = history.querySelector(".paperchat-history-gap")!;
+      control.listeners.get("click")![0]({
+        preventDefault() {},
+        stopPropagation() {},
+      });
+      doc.flushFrame();
+      // Messages 4..11 are now rendered while user is scrolled up.
+      const beforeIds = ids();
+      assert.isAbove(beforeIds.length, 2);
+      // Same session finishes streaming and triggers renderMessages again.
+      renderMessages(asElement(history), null, messages, darkTheme);
+      assert.deepEqual(ids(), beforeIds);
+    });
   });
 
   it("clears only session-bound quotes and refreshes the target send state", function () {

@@ -314,6 +314,7 @@ paperchat-chat-agent-activity-summary-mixed = 思考并调用 { $tools } 个工�
 paperchat-chat-agent-activity-searching-web = 正在搜索网页…
 paperchat-chat-agent-activity-searching-scholarly = 正在搜索学术资料…
 
+paperchat-chat-agent-activity-reasoning-token-suffix = · { $tokens } 思考 tokens
 paperchat-chat-agent-activity-token-suffix = · { $tokens } tokens
 paperchat-chat-agent-activity-token-estimate-title = 生成中为实时估算，结束后按服务商返回的用量校准。
 
@@ -329,7 +330,9 @@ paperchat-chat-tool-result-output-label = 结果
 paperchat-chat-history-title = 对话 { $time }
 
 paperchat-chat-history-load-older = 加载更早的消息
+paperchat-chat-history-load-older-count = 加载更早的消息（还有 { $count } 条）
 paperchat-chat-history-load-gap = 加载中间的消息
+paperchat-chat-history-load-gap-count = 加载中间的消息（还有 { $count } 条）
 
 paperchat-guide-toolbar-title = 开始与 AI 对话
 

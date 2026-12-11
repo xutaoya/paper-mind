@@ -212,11 +212,21 @@ function parseTurnUsageAttribute(
   }
 }
 
+function getReasoningTokenCount(turnUsage?: ChatMessageTurnUsage): number {
+  const count = turnUsage?.reasoningTokens;
+  return typeof count === "number" && Number.isFinite(count) && count > 0
+    ? Math.round(count)
+    : 0;
+}
+
 function setTurnUsageAttribute(
   panel: HTMLElement,
   turnUsage?: ChatMessageTurnUsage,
 ): void {
-  if (turnUsage && getTurnTokenTotal(turnUsage)) {
+  if (
+    turnUsage &&
+    (getTurnTokenTotal(turnUsage) || getReasoningTokenCount(turnUsage) > 0)
+  ) {
     panel.setAttribute(ACTIVITY_TURN_USAGE_ATTR, JSON.stringify(turnUsage));
     return;
   }
@@ -324,14 +334,24 @@ function formatActivitySummary(
     });
   }
 
+  const reasoningTokens = getReasoningTokenCount(turnUsage);
   const totalTokens = getTurnTokenTotal(turnUsage);
-  if (!totalTokens) {
-    return summary;
+  const parts = [summary];
+  if (reasoningTokens > 0) {
+    parts.push(
+      getString("chat-agent-activity-reasoning-token-suffix", {
+        args: { tokens: formatCompactTokenCount(reasoningTokens) },
+      }),
+    );
   }
-
-  return `${summary}${getString("chat-agent-activity-token-suffix", {
-    args: { tokens: formatCompactTokenCount(totalTokens) },
-  })}`;
+  if (totalTokens) {
+    parts.push(
+      getString("chat-agent-activity-token-suffix", {
+        args: { tokens: formatCompactTokenCount(totalTokens) },
+      }),
+    );
+  }
+  return parts.join(" ");
 }
 
 export function createLiveTurnTokenTracker(): (
@@ -842,7 +862,7 @@ function syncViewportScroll(
   content.style.transform = "translateY(0)";
   const contentHeight = content.scrollHeight;
   const viewportHeight = viewport.clientHeight;
-  const capped = contentHeight > viewportHeight;
+  const capped = contentHeight > viewportHeight + 1;
   if (!capped) {
     viewport.style.maskImage = "";
     viewport.style.webkitMaskImage = "";
@@ -875,20 +895,25 @@ function setDisclosureOpen(
   viewport: HTMLElement,
   open: boolean,
   isWorking: boolean,
+  hasItems = true,
 ): void {
-  disclosure.style.display = open || isWorking ? "block" : "none";
-  viewport.style.height = isWorking
-    ? `${ACTIVITY_MAX_HEIGHT_PX}px`
-    : open
-      ? `${Math.min(
-          ACTIVITY_MAX_HEIGHT_PX,
-          (
-            disclosure.querySelector(
-              "[data-agent-activity-list]",
-            ) as HTMLElement
-          )?.offsetHeight || 0,
-        )}px`
-      : "0px";
+  const shouldShow = hasItems && (open || isWorking);
+  disclosure.style.display = shouldShow ? "block" : "none";
+  if (!shouldShow) {
+    viewport.style.height = "0px";
+    return;
+  }
+  if (isWorking) {
+    viewport.style.height = "auto";
+    return;
+  }
+  const listHeight =
+    (disclosure.querySelector("[data-agent-activity-list]") as HTMLElement)
+      ?.offsetHeight || 0;
+  viewport.style.height =
+    listHeight > 0
+      ? `${Math.min(ACTIVITY_MAX_HEIGHT_PX, listHeight)}px`
+      : "auto";
 }
 
 export function createAgentActivityPanel(
@@ -1029,8 +1054,29 @@ export function createAgentActivityPanel(
     container.classList.add("paperchat-agent-activity--dark");
   }
 
-  let expanded = options.isWorking;
-  setDisclosureOpen(disclosure, viewport, expanded, options.isWorking);
+  let hasActivityItems = stats.reasoningLines > 0 || stats.toolCount > 0;
+  let wasWorking = options.isWorking;
+  let expanded = options.isWorking && hasActivityItems;
+
+  const syncSummaryInteractivity = (expandable: boolean) => {
+    summaryButton.disabled = !expandable;
+    summaryButton.style.cursor = expandable ? "pointer" : "default";
+    chevron.style.display = expandable ? "" : "none";
+    if (expandable) {
+      summaryButton.removeAttribute("data-agent-activity-static");
+    } else {
+      summaryButton.setAttribute("data-agent-activity-static", "true");
+    }
+  };
+  syncSummaryInteractivity(hasActivityItems);
+
+  setDisclosureOpen(
+    disclosure,
+    viewport,
+    expanded,
+    options.isWorking,
+    hasActivityItems,
+  );
 
   if (options.isWorking) {
     workingLabel.style.display = "inline-block";
@@ -1045,7 +1091,7 @@ export function createAgentActivityPanel(
       options.turnUsage,
     );
     expanded = false;
-    setDisclosureOpen(disclosure, viewport, expanded, false);
+    setDisclosureOpen(disclosure, viewport, expanded, false, hasActivityItems);
   }
 
   const updateSummary = () => {
@@ -1073,6 +1119,9 @@ export function createAgentActivityPanel(
       content,
       isWorkingNow,
     );
+    hasActivityItems =
+      currentStats.reasoningLines > 0 || currentStats.toolCount > 0;
+    syncSummaryInteractivity(hasActivityItems);
     const started =
       Number(container.getAttribute(ACTIVITY_STARTED_AT_ATTR)) || startedAt;
     const endedRaw = container.getAttribute(ACTIVITY_ENDED_AT_ATTR);
@@ -1088,10 +1137,21 @@ export function createAgentActivityPanel(
       duration,
       turnUsage,
     );
-    syncViewportScroll(viewport, list, isWorkingNow);
     if (isWorkingNow) {
-      setDisclosureOpen(disclosure, viewport, true, true);
+      setDisclosureOpen(
+        disclosure,
+        viewport,
+        hasActivityItems,
+        true,
+        hasActivityItems,
+      );
+    } else if (wasWorking) {
+      expanded = false;
+      setUiChevronExpanded(chevron, false);
+      setDisclosureOpen(disclosure, viewport, false, false, hasActivityItems);
     }
+    wasWorking = isWorkingNow;
+    syncViewportScroll(viewport, list, isWorkingNow);
   };
 
   container.setAttribute("data-agent-reasoning", options.reasoning);
@@ -1099,9 +1159,12 @@ export function createAgentActivityPanel(
   setTurnUsageAttribute(container, options.turnUsage);
 
   summaryButton.addEventListener("click", () => {
+    if (!hasActivityItems) {
+      return;
+    }
     expanded = !expanded;
     setUiChevronExpanded(chevron, expanded);
-    setDisclosureOpen(disclosure, viewport, expanded, false);
+    setDisclosureOpen(disclosure, viewport, expanded, false, hasActivityItems);
     if (expanded) {
       scheduleNextFrame(doc, () => {
         syncViewportScroll(viewport, list, false);
@@ -1113,6 +1176,9 @@ export function createAgentActivityPanel(
   });
 
   summaryButton.addEventListener("mouseenter", () => {
+    if (!hasActivityItems) {
+      return;
+    }
     summaryButton.style.color = theme.textPrimary;
   });
   summaryButton.addEventListener("mouseleave", () => {
@@ -1187,8 +1253,10 @@ export function updateAgentActivityPanel(
 
   const hasContent =
     Boolean(reasoning.trim()) ||
-    (!hideToolActivityRows && content.includes("<tool-call"));
-  activityPanel.style.display = hasContent || isWorking ? "block" : "none";
+    (!hideToolActivityRows && extractToolEntries(content).length > 0);
+  const hasMetadata = getReasoningTokenCount(turnUsage) > 0;
+  activityPanel.style.display =
+    hasContent || hasMetadata || isWorking ? "block" : "none";
 
   const workingLabel = activityPanel.querySelector(
     "[data-agent-activity-thinking-label]",
@@ -1201,15 +1269,6 @@ export function updateAgentActivityPanel(
     if (workingLabel) workingLabel.style.display = "inline-block";
     if (summaryButton) summaryButton.style.display = "none";
     activityPanel.classList.remove("paperchat-agent-activity--complete");
-    const disclosure = activityPanel.querySelector(
-      "[data-agent-activity-disclosure]",
-    ) as HTMLElement | null;
-    const viewport = activityPanel.querySelector(
-      ".paperchat-agent-activity-viewport",
-    ) as HTMLElement | null;
-    if (disclosure && viewport) {
-      setDisclosureOpen(disclosure, viewport, true, true);
-    }
   } else {
     if (!activityPanel.hasAttribute(ACTIVITY_ENDED_AT_ATTR)) {
       activityPanel.setAttribute(ACTIVITY_ENDED_AT_ATTR, String(Date.now()));
@@ -1224,7 +1283,7 @@ export function updateAgentActivityPanel(
       ".paperchat-agent-activity-viewport",
     ) as HTMLElement | null;
     if (disclosure && viewport) {
-      setDisclosureOpen(disclosure, viewport, false, false);
+      setDisclosureOpen(disclosure, viewport, false, false, hasContent);
     }
   }
 
@@ -1250,6 +1309,15 @@ export function finalizeAgentActivityPanel(
   activityPanel.setAttribute("data-agent-working", "false");
   activityPanel.setAttribute(ACTIVITY_ENDED_AT_ATTR, String(Date.now()));
   setTurnUsageAttribute(activityPanel, turnUsage);
+  activityPanel.classList.remove("paperchat-agent-activity--working");
+  activityPanel.classList.add("paperchat-agent-activity--complete");
+
+  const hideTools = shouldHideToolActivityRows(activityPanel);
+  const hasContent =
+    Boolean(reasoning.trim()) ||
+    (!hideTools && extractToolEntries(content).length > 0);
+  const hasMetadata = getReasoningTokenCount(turnUsage) > 0;
+  activityPanel.style.display = hasContent || hasMetadata ? "block" : "none";
 
   const workingLabel = activityPanel.querySelector(
     "[data-agent-activity-thinking-label]",
@@ -1270,6 +1338,6 @@ export function finalizeAgentActivityPanel(
   activityPanel.__updateAgentActivity?.();
 
   if (disclosure && viewport) {
-    setDisclosureOpen(disclosure, viewport, false, false);
+    setDisclosureOpen(disclosure, viewport, false, false, hasContent);
   }
 }
