@@ -319,6 +319,10 @@ describe("CodexAppServerClient", function () {
       (turnStartReq?.params as Record<string, unknown> | undefined)?.effort,
       "xhigh",
     );
+    assert.equal(
+      (turnStartReq?.params as Record<string, unknown> | undefined)?.summary,
+      "auto",
+    );
     assert.equal(thoughts.join(""), "Thinking...");
     assert.equal(texts.join(""), "Summary ready.");
     assert.deepEqual(tools, [
@@ -616,6 +620,350 @@ describe("CodexAppServerClient", function () {
       content: null,
       _meta: null,
     });
+    await client.dispose();
+  });
+
+  it("separates reasoning summary parts and falls back to completed reasoning item when deltas were not streamed", async function () {
+    let fakeProc!: FakeCodexProcess;
+    const spawner: ProcessSpawner = async () => {
+      fakeProc = new FakeCodexProcess((msg, emit) => {
+        if (msg.method === "initialize") {
+          emit({ jsonrpc: "2.0", id: msg.id, result: {} });
+        } else if (msg.method === "thread/start") {
+          emit({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { thread: { id: "thr-reason" } },
+          });
+        } else if (msg.method === "turn/start") {
+          emit({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { turn: { id: "turn-reason" } },
+          });
+          queueMicrotask(() => {
+            emit({
+              jsonrpc: "2.0",
+              method: "item/reasoning/summaryPartAdded",
+              params: {
+                threadId: "thr-reason",
+                turnId: "turn-reason",
+                itemId: "r-streamed",
+                summaryIndex: 0,
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/reasoning/summaryTextDelta",
+              params: {
+                threadId: "thr-reason",
+                turnId: "turn-reason",
+                itemId: "r-streamed",
+                summaryIndex: 0,
+                delta: "First summary part",
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/reasoning/summaryPartAdded",
+              params: {
+                threadId: "thr-reason",
+                turnId: "turn-reason",
+                itemId: "r-streamed",
+                summaryIndex: 1,
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/reasoning/summaryTextDelta",
+              params: {
+                threadId: "thr-reason",
+                turnId: "turn-reason",
+                itemId: "r-streamed",
+                summaryIndex: 1,
+                delta: "Second summary part",
+              },
+            });
+            // Duplicate completed event for already-streamed item should not repeat
+            emit({
+              jsonrpc: "2.0",
+              method: "item/completed",
+              params: {
+                threadId: "thr-reason",
+                turnId: "turn-reason",
+                item: {
+                  type: "reasoning",
+                  id: "r-streamed",
+                  summary: ["First summary part", "Second summary part"],
+                  content: [],
+                },
+              },
+            });
+            // Completed-only reasoning item should emit fallback summary text
+            emit({
+              jsonrpc: "2.0",
+              method: "item/completed",
+              params: {
+                threadId: "thr-reason",
+                turnId: "turn-reason",
+                item: {
+                  type: "reasoning",
+                  id: "r-fallback",
+                  summary: [],
+                  content: ["Fallback reasoning content"],
+                },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "turn/completed",
+              params: {
+                threadId: "thr-reason",
+                turn: { id: "turn-reason", status: "completed" },
+              },
+            });
+          });
+        }
+      });
+      return fakeProc;
+    };
+
+    const client = new CodexAppServerClient({
+      binaryPath: "/opt/homebrew/bin/codex",
+      spawner,
+    });
+    const thread = await client.createThread({ cwd: "/tmp/ws" });
+    const thoughts: string[] = [];
+
+    await client.runTurn(thread.threadId, [{ type: "text", text: "Think" }], {
+      summary: "detailed",
+      callbacks: {
+        onThinkingDelta: (delta) => thoughts.push(delta),
+      },
+    });
+
+    const turnStartReq = fakeProc.sent.find((m) => m.method === "turn/start");
+    assert.equal(
+      (turnStartReq?.params as Record<string, unknown> | undefined)?.summary,
+      "detailed",
+    );
+    assert.equal(
+      thoughts.join(""),
+      "First summary part\n\nSecond summary part\n\nFallback reasoning content",
+    );
+    await client.dispose();
+  });
+
+  it("routes commentary phase agent messages into thinking stream while keeping final_answer in main text", async function () {
+    const spawner: ProcessSpawner = async () => {
+      return new FakeCodexProcess((msg, emit) => {
+        if (msg.method === "initialize") {
+          emit({ jsonrpc: "2.0", id: msg.id, result: {} });
+        } else if (msg.method === "thread/start") {
+          emit({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { thread: { id: "thr-commentary" } },
+          });
+        } else if (msg.method === "turn/start") {
+          emit({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { turn: { id: "turn-commentary" } },
+          });
+          queueMicrotask(() => {
+            emit({
+              jsonrpc: "2.0",
+              method: "item/started",
+              params: {
+                threadId: "thr-commentary",
+                turnId: "turn-commentary",
+                item: {
+                  type: "agentMessage",
+                  id: "msg-c1",
+                  phase: "commentary",
+                  text: "",
+                },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/agentMessage/delta",
+              params: {
+                threadId: "thr-commentary",
+                turnId: "turn-commentary",
+                itemId: "msg-c1",
+                delta: "我先核对原文里的公式和图。",
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/completed",
+              params: {
+                threadId: "thr-commentary",
+                turnId: "turn-commentary",
+                item: {
+                  type: "agentMessage",
+                  id: "msg-c1",
+                  phase: "commentary",
+                  text: "我先核对原文里的公式和图。",
+                },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/started",
+              params: {
+                threadId: "thr-commentary",
+                turnId: "turn-commentary",
+                item: {
+                  type: "agentMessage",
+                  id: "msg-f1",
+                  phase: "final_answer",
+                  text: "",
+                },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/agentMessage/delta",
+              params: {
+                threadId: "thr-commentary",
+                turnId: "turn-commentary",
+                itemId: "msg-f1",
+                delta: "这是最终解释。",
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/completed",
+              params: {
+                threadId: "thr-commentary",
+                turnId: "turn-commentary",
+                item: {
+                  type: "agentMessage",
+                  id: "msg-f1",
+                  phase: "final_answer",
+                  text: "这是最终解释。",
+                },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "turn/completed",
+              params: {
+                threadId: "thr-commentary",
+                turn: { id: "turn-commentary", status: "completed" },
+              },
+            });
+          });
+        }
+      });
+    };
+
+    const client = new CodexAppServerClient({
+      binaryPath: "/opt/homebrew/bin/codex",
+      spawner,
+    });
+    const thread = await client.createThread({ cwd: "/tmp/ws" });
+    const thoughts: string[] = [];
+    const texts: string[] = [];
+
+    await client.runTurn(thread.threadId, [{ type: "text", text: "Explain" }], {
+      callbacks: {
+        onThinkingDelta: (delta) => thoughts.push(delta),
+        onTextDelta: (delta) => texts.push(delta),
+      },
+    });
+
+    assert.equal(thoughts.join(""), "我先核对原文里的公式和图。");
+    assert.equal(texts.join(""), "这是最终解释。");
+    await client.dispose();
+  });
+
+  it("promotes commentary to answer text if a turn completes with only commentary", async function () {
+    const spawner: ProcessSpawner = async () => {
+      return new FakeCodexProcess((msg, emit) => {
+        if (msg.method === "initialize") {
+          emit({ jsonrpc: "2.0", id: msg.id, result: {} });
+        } else if (msg.method === "thread/start") {
+          emit({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { thread: { id: "thr-only-c" } },
+          });
+        } else if (msg.method === "turn/start") {
+          emit({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { turn: { id: "turn-only-c" } },
+          });
+          queueMicrotask(() => {
+            emit({
+              jsonrpc: "2.0",
+              method: "item/started",
+              params: {
+                threadId: "thr-only-c",
+                turnId: "turn-only-c",
+                item: {
+                  type: "agentMessage",
+                  id: "msg-c-only",
+                  phase: "commentary",
+                  text: "",
+                },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/agentMessage/delta",
+              params: {
+                threadId: "thr-only-c",
+                turnId: "turn-only-c",
+                itemId: "msg-c-only",
+                delta: "仅有的说明内容。",
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "item/completed",
+              params: {
+                threadId: "thr-only-c",
+                turnId: "turn-only-c",
+                item: {
+                  type: "agentMessage",
+                  id: "msg-c-only",
+                  phase: "commentary",
+                  text: "仅有的说明内容。",
+                },
+              },
+            });
+            emit({
+              jsonrpc: "2.0",
+              method: "turn/completed",
+              params: {
+                threadId: "thr-only-c",
+                turn: { id: "turn-only-c", status: "completed" },
+              },
+            });
+          });
+        }
+      });
+    };
+
+    const client = new CodexAppServerClient({
+      binaryPath: "/opt/homebrew/bin/codex",
+      spawner,
+    });
+    const thread = await client.createThread({ cwd: "/tmp/ws" });
+    const texts: string[] = [];
+
+    await client.runTurn(thread.threadId, [{ type: "text", text: "Explain" }], {
+      callbacks: {
+        onTextDelta: (delta) => texts.push(delta),
+      },
+    });
+
+    assert.equal(texts.join(""), "仅有的说明内容。");
     await client.dispose();
   });
 });

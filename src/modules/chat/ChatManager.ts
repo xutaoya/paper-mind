@@ -2726,6 +2726,13 @@ export class ChatManager {
     };
 
     try {
+      const userMessageIndex = sendingSession.messages.indexOf(userMessage);
+      const priorSessionMessages =
+        userMessageIndex >= 0
+          ? sendingSession.messages.slice(0, userMessageIndex)
+          : sendingSession.messages.filter(
+              (m) => m.id !== userMessage.id && m.id !== assistantMessage.id,
+            );
       const promptResult = await antigravity.runTurn(
         {
           sessionId: sendingSession.id,
@@ -2733,6 +2740,8 @@ export class ChatManager {
           item,
           images: options.images,
           selectedText: options.selectedText,
+          quotedMessages: userMessage.quotedMessages,
+          historyMessages: priorSessionMessages,
           abortSignal,
         },
         {
@@ -2952,6 +2961,10 @@ export class ChatManager {
       assistantMessage.streamingState = undefined;
       assistantMessage.timestamp = Date.now();
       sendingSession.updatedAt = Date.now();
+      antigravity.markSessionHistorySynced(
+        sendingSession.id,
+        sendingSession.messages,
+      );
       finalizePlan("completed");
       recordAntigravityTurnStats(promptResult.usage);
 

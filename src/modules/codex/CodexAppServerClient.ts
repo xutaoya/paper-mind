@@ -289,6 +289,14 @@ interface ActiveTurnState {
   turnId: string | null;
   callbacks: AntigravityTurnCallbacks;
   receivedTextDelta: boolean;
+  hasEmittedThinking: boolean;
+  needsThinkingSeparator: boolean;
+  streamedReasoningItemIds: Set<string>;
+  streamedAgentMessageItemIds: Set<string>;
+  commentaryItemIds: Set<string>;
+  streamedCommentaryItemIds: Set<string>;
+  commentaryBuffers: Map<string, string>;
+  commentarySegments: string[];
   consecutiveRetryErrors: number;
   lastErrorDetails?: string;
   latestUsage?: AntigravityUsageInfo;
@@ -491,6 +499,7 @@ export class CodexAppServerClient {
     options: {
       model?: string;
       effort?: string;
+      summary?: "auto" | "concise" | "detailed" | "none";
       callbacks?: AntigravityTurnCallbacks;
       abortSignal?: AbortSignal;
     } = {},
@@ -515,6 +524,14 @@ export class CodexAppServerClient {
         turnId: null,
         callbacks: options.callbacks || {},
         receivedTextDelta: false,
+        hasEmittedThinking: false,
+        needsThinkingSeparator: false,
+        streamedReasoningItemIds: new Set(),
+        streamedAgentMessageItemIds: new Set(),
+        commentaryItemIds: new Set(),
+        streamedCommentaryItemIds: new Set(),
+        commentaryBuffers: new Map(),
+        commentarySegments: [],
         consecutiveRetryErrors: 0,
         resolve,
         reject,
@@ -562,6 +579,7 @@ export class CodexAppServerClient {
       const startParams: Record<string, unknown> = {
         threadId,
         input,
+        summary: options.summary || "auto",
       };
       if (options.model?.trim()) {
         startParams.model = options.model.trim();
@@ -759,8 +777,35 @@ export class CodexAppServerClient {
         const delta = typeof params.delta === "string" ? params.delta : "";
         if (delta) {
           turn.consecutiveRetryErrors = 0;
+          const itemId =
+            typeof params.itemId === "string" ? params.itemId.trim() : "";
+          if (itemId && turn.commentaryItemIds.has(itemId)) {
+            if (turn.needsThinkingSeparator && turn.hasEmittedThinking) {
+              turn.callbacks.onThinkingDelta?.("\n\n");
+              turn.needsThinkingSeparator = false;
+            }
+            turn.hasEmittedThinking = true;
+            turn.streamedCommentaryItemIds.add(itemId);
+            turn.commentaryBuffers.set(
+              itemId,
+              (turn.commentaryBuffers.get(itemId) || "") + delta,
+            );
+            turn.callbacks.onThinkingDelta?.(delta);
+            break;
+          }
           turn.receivedTextDelta = true;
+          if (itemId) {
+            turn.streamedAgentMessageItemIds.add(itemId);
+          }
           turn.callbacks.onTextDelta?.(delta);
+        }
+        break;
+      }
+      case "item/reasoning/summaryPartAdded": {
+        const summaryIndex =
+          typeof params.summaryIndex === "number" ? params.summaryIndex : 0;
+        if (summaryIndex > 0 && turn.hasEmittedThinking) {
+          turn.needsThinkingSeparator = true;
         }
         break;
       }
@@ -769,6 +814,16 @@ export class CodexAppServerClient {
         const delta = typeof params.delta === "string" ? params.delta : "";
         if (delta) {
           turn.consecutiveRetryErrors = 0;
+          if (turn.needsThinkingSeparator && turn.hasEmittedThinking) {
+            turn.callbacks.onThinkingDelta?.("\n\n");
+            turn.needsThinkingSeparator = false;
+          }
+          turn.hasEmittedThinking = true;
+          const itemId =
+            typeof params.itemId === "string" ? params.itemId.trim() : "";
+          if (itemId) {
+            turn.streamedReasoningItemIds.add(itemId);
+          }
           turn.callbacks.onThinkingDelta?.(delta);
         }
         break;
@@ -826,6 +881,20 @@ export class CodexAppServerClient {
             ? (params.item as Record<string, unknown>)
             : null;
         if (!item) break;
+        if (item.type === "agentMessage") {
+          const phase =
+            typeof item.phase === "string"
+              ? item.phase.trim().toLowerCase()
+              : "";
+          const itemId = typeof item.id === "string" ? item.id.trim() : "";
+          if (phase === "commentary" && itemId) {
+            turn.commentaryItemIds.add(itemId);
+            if (turn.hasEmittedThinking) {
+              turn.needsThinkingSeparator = true;
+            }
+          }
+          break;
+        }
         const toolCall = mapCodexThreadItemToToolCall(item, false);
         if (toolCall) {
           turn.callbacks.onToolCall?.(toolCall);
@@ -838,14 +907,94 @@ export class CodexAppServerClient {
             ? (params.item as Record<string, unknown>)
             : null;
         if (!item) break;
-        if (
-          item.type === "agentMessage" &&
-          !turn.receivedTextDelta &&
-          typeof item.text === "string" &&
-          item.text
-        ) {
-          turn.receivedTextDelta = true;
-          turn.callbacks.onTextDelta?.(item.text);
+        if (item.type === "agentMessage") {
+          const itemId = typeof item.id === "string" ? item.id.trim() : "";
+          const phase =
+            typeof item.phase === "string"
+              ? item.phase.trim().toLowerCase()
+              : "";
+          const isCommentary =
+            phase === "commentary" ||
+            (Boolean(itemId) && turn.commentaryItemIds.has(itemId));
+          if (isCommentary) {
+            const buffered = itemId
+              ? turn.commentaryBuffers.get(itemId) || ""
+              : "";
+            if (itemId) {
+              turn.commentaryBuffers.delete(itemId);
+            }
+            const alreadyStreamed = itemId
+              ? turn.streamedCommentaryItemIds.has(itemId)
+              : false;
+            const completedText =
+              typeof item.text === "string" ? item.text : "";
+            const finalCommentary = (completedText || buffered).trim();
+            if (finalCommentary) {
+              turn.commentarySegments.push(finalCommentary);
+            }
+            if (!alreadyStreamed && finalCommentary) {
+              if (turn.hasEmittedThinking) {
+                turn.callbacks.onThinkingDelta?.("\n\n");
+              }
+              turn.hasEmittedThinking = true;
+              if (itemId) {
+                turn.streamedCommentaryItemIds.add(itemId);
+              }
+              turn.callbacks.onThinkingDelta?.(finalCommentary);
+            }
+            if (turn.hasEmittedThinking) {
+              turn.needsThinkingSeparator = true;
+            }
+            break;
+          }
+          const alreadyStreamed = itemId
+            ? turn.streamedAgentMessageItemIds.has(itemId)
+            : turn.receivedTextDelta;
+          if (!alreadyStreamed && typeof item.text === "string" && item.text) {
+            turn.receivedTextDelta = true;
+            if (itemId) {
+              turn.streamedAgentMessageItemIds.add(itemId);
+            }
+            turn.callbacks.onTextDelta?.(item.text);
+          }
+          break;
+        }
+        if (item.type === "reasoning") {
+          const itemId = typeof item.id === "string" ? item.id.trim() : "";
+          const alreadyStreamed = itemId
+            ? turn.streamedReasoningItemIds.has(itemId)
+            : turn.hasEmittedThinking;
+          if (!alreadyStreamed) {
+            const summaryParts = Array.isArray(item.summary)
+              ? item.summary
+                  .filter((part): part is string => typeof part === "string")
+                  .map((part) => part.trim())
+                  .filter(Boolean)
+              : [];
+            const contentParts =
+              summaryParts.length === 0 && Array.isArray(item.content)
+                ? item.content
+                    .filter((part): part is string => typeof part === "string")
+                    .map((part) => part.trim())
+                    .filter(Boolean)
+                : [];
+            const fallbackText = (
+              summaryParts.length > 0 ? summaryParts : contentParts
+            ).join("\n\n");
+            if (fallbackText) {
+              if (turn.hasEmittedThinking) {
+                turn.callbacks.onThinkingDelta?.("\n\n");
+              }
+              turn.hasEmittedThinking = true;
+              if (itemId) {
+                turn.streamedReasoningItemIds.add(itemId);
+              }
+              turn.callbacks.onThinkingDelta?.(fallbackText);
+            }
+          }
+          if (turn.hasEmittedThinking) {
+            turn.needsThinkingSeparator = true;
+          }
           break;
         }
         const toolCall = mapCodexThreadItemToToolCall(item, true);
@@ -901,6 +1050,19 @@ export class CodexAppServerClient {
           abortErr.name = "AbortError";
           turn.reject(abortErr);
           return;
+        }
+        if (!turn.receivedTextDelta) {
+          const fallbackParts = [
+            ...turn.commentarySegments,
+            ...Array.from(turn.commentaryBuffers.values())
+              .map((text) => text.trim())
+              .filter(Boolean),
+          ];
+          const fallbackAnswer = fallbackParts.join("\n\n").trim();
+          if (fallbackAnswer) {
+            turn.receivedTextDelta = true;
+            turn.callbacks.onTextDelta?.(fallbackAnswer);
+          }
         }
         turn.resolve({
           stopReason: status || "completed",

@@ -4,7 +4,18 @@ import {
   createAbortController,
   type ManagedAbortController,
 } from "../../utils/abort";
-import type { ImageAttachment } from "../../types/chat";
+import type {
+  ChatMessage,
+  ImageAttachment,
+  QuotedMessageRef,
+} from "../../types/chat";
+import {
+  buildExternalAgentHistoryFingerprints,
+  buildExternalAgentPromptText,
+  extractExternalAgentHistory,
+  planExternalAgentHistorySync,
+  type SyncedHistoryEntry,
+} from "../antigravity/ExternalAgentPromptContext";
 import type {
   AntigravityEnvironmentSnapshot,
   AntigravityModelInfo,
@@ -74,6 +85,8 @@ export interface CodexRunTurnRequest {
   item?: Zotero.Item | null;
   images?: ImageAttachment[];
   selectedText?: string;
+  quotedMessages?: QuotedMessageRef[];
+  historyMessages?: ChatMessage[];
   modelId?: string;
   reasoningEffort?: string;
   abortSignal?: AbortSignal;
@@ -281,7 +294,12 @@ class CodexService {
   private mcpServer: ZoteroMcpHttpServer | null = null;
   private readonly sessionBindings = new Map<
     string,
-    { threadId: string; workspaceDir: string; modelId: string }
+    {
+      threadId: string;
+      workspaceDir: string;
+      modelId: string;
+      syncedHistory: SyncedHistoryEntry[];
+    }
   >();
   private readonly sessionUsage = new Map<
     string,
@@ -622,6 +640,17 @@ class CodexService {
     await removeAntigravityWorkspace(`codex-${sessionId}`);
   }
 
+  markSessionHistorySynced(
+    sessionId: string,
+    messages: readonly ChatMessage[],
+  ): void {
+    const binding = this.sessionBindings.get(sessionId);
+    if (!binding) return;
+    binding.syncedHistory = buildExternalAgentHistoryFingerprints(
+      extractExternalAgentHistory(messages),
+    );
+  }
+
   async runTurn(
     request: CodexRunTurnRequest,
     callbacks: AntigravityTurnCallbacks = {},
@@ -714,7 +743,16 @@ class CodexService {
       ""
     ).trim();
 
+    const priorHistory = extractExternalAgentHistory(request.historyMessages);
     let binding = this.sessionBindings.get(request.sessionId);
+    const syncPlan = planExternalAgentHistorySync(
+      binding?.syncedHistory,
+      priorHistory,
+    );
+    if (binding && syncPlan.resetSession) {
+      this.sessionBindings.delete(request.sessionId);
+      binding = undefined;
+    }
     if (!binding) {
       const threadInfo = await client
         .createThread({
@@ -729,12 +767,13 @@ class CodexService {
         threadId: threadInfo.threadId,
         workspaceDir,
         modelId: threadInfo.model || desiredModel,
+        syncedHistory: [],
       };
       this.sessionBindings.set(request.sessionId, binding);
     }
 
     const promptBlocks: AntigravityPromptBlock[] = [];
-    const promptLines: string[] = [];
+    let activePaperHeader: string | undefined;
     if (itemKey) {
       let itemTitle = "";
       try {
@@ -746,17 +785,19 @@ class CodexService {
       } catch {
         // Ignore.
       }
-      promptLines.push(
-        `[Active Zotero Paper: "${itemTitle || itemKey}" | itemKey=${itemKey} | libraryID=${libraryID}]`,
-      );
+      activePaperHeader = `[Active Zotero Paper: "${itemTitle || itemKey}" | itemKey=${itemKey} | libraryID=${libraryID}]`;
     }
-    if (request.selectedText?.trim()) {
-      promptLines.push(
-        `[Selected excerpt from PDF]\n${request.selectedText.trim()}`,
-      );
-    }
-    promptLines.push(request.content);
-    promptBlocks.push({ type: "text", text: promptLines.join("\n\n") });
+    promptBlocks.push({
+      type: "text",
+      text: buildExternalAgentPromptText({
+        activePaperHeader,
+        historyMessages: syncPlan.messagesToInject,
+        historyIsDelta: syncPlan.isDelta,
+        quotedMessages: request.quotedMessages,
+        selectedText: request.selectedText,
+        content: request.content,
+      }),
+    });
 
     if (request.images?.length) {
       for (const img of request.images) {
