@@ -98,8 +98,6 @@ import {
   type MarkdownRenderOptions,
   type SourceGroupActionContext,
   formatMarkdownForMessageCopy,
-  messageHasAgentActivityContent,
-  assistantContentHasVisibleAnswer,
   renderStreamingMarkdownToElement,
 } from "./MarkdownRenderer";
 import { getDataPath } from "../../../utils/common";
@@ -175,8 +173,9 @@ const approvalPanelTransitions = new WeakMap<
 
 type StreamingTextRenderState = {
   messageId: string;
-  pendingContent: string;
+  pendingContent?: string;
   lastRenderedContent: string;
+  lastRenderedEvidence?: ChatMessage["evidence"];
   lastPresentationArtifactSignature: string;
   lastRenderAt: number;
   lastRenderDurationMs: number;
@@ -184,8 +183,9 @@ type StreamingTextRenderState = {
 };
 
 function getPresentationArtifactSignature(message: ChatMessage): string {
+  if (!message.presentationArtifacts?.length) return "";
   return JSON.stringify(
-    (message.presentationArtifacts || []).map((artifact) => ({
+    message.presentationArtifacts.map((artifact) => ({
       toolCallId: artifact.toolCallId,
       localId: artifact.localId,
       path: artifact.path,
@@ -215,7 +215,7 @@ function cancelPendingHistoryRenderForContainer(container: HTMLElement): void {
 
 function cancelPendingStreamingTextRender(container: HTMLElement): void {
   const state = streamingTextRenderStates.get(container);
-  if (state?.timeoutId) {
+  if (state && state.timeoutId !== null) {
     clearTimeout(state.timeoutId);
   }
   streamingTextRenderStates.delete(container);
@@ -225,10 +225,9 @@ function renderStreamingTextNow(
   container: HTMLElement,
   manager: ChatManager,
   state: StreamingTextRenderState,
-  content: string,
-  messageId: string,
   markdownOptions: MarkdownRenderOptions,
 ): boolean {
+  const { messageId } = state;
   const activeMessage = manager
     .getActiveSession()
     ?.messages.find((message) => message.id === messageId);
@@ -242,50 +241,46 @@ function renderStreamingTextNow(
     return false;
   }
 
-  const streamingEl = container.querySelector(
-    getStreamingContentSelector(messageId),
-  ) as HTMLElement | null;
-  if (!streamingEl) {
-    return false;
+  const content = state.pendingContent ?? activeMessage.content;
+  const contentChanged = content !== state.lastRenderedContent;
+  const signature = getPresentationArtifactSignature(activeMessage);
+  if (
+    contentChanged ||
+    activeMessage.evidence !== state.lastRenderedEvidence ||
+    signature !== state.lastPresentationArtifactSignature
+  ) {
+    const streamingEl = container.querySelector(
+      getStreamingContentSelector(messageId),
+    ) as HTMLElement | null;
+    if (!streamingEl) return false;
+
+    renderStreamingMarkdownToElement(streamingEl, content, messageId, {
+      ...getMessageMarkdownRenderOptions(
+        markdownOptions,
+        activeMessage.streamingState,
+        activeMessage.evidence,
+        activeMessage.presentationArtifacts,
+      ),
+      suppressToolCallCards: true,
+    });
+    state.lastPresentationArtifactSignature = signature;
+    state.lastRenderedContent = content;
+    state.lastRenderedEvidence = activeMessage.evidence;
+    ensureStreamingTypingIndicator(streamingEl, getCurrentTheme());
+    collapseDockedExecutionPlan(container, messageId, content);
   }
 
-  const presentationArtifactSignature =
-    getPresentationArtifactSignature(activeMessage);
-  const activeMarkdownOptions = {
-    ...(getMessageMarkdownRenderOptions(
-      markdownOptions,
-      activeMessage.streamingState,
-      activeMessage.evidence,
-      activeMessage.presentationArtifacts,
-    ) || markdownOptions),
-    ...(messageHasAgentActivityContent(activeMessage.reasoning, content, true)
-      ? { suppressToolCallCards: true }
-      : {}),
-  };
-  renderStreamingMarkdownToElement(
-    streamingEl,
-    content,
-    messageId,
-    activeMarkdownOptions,
-  );
-  state.lastPresentationArtifactSignature = presentationArtifactSignature;
-
-  if (assistantContentHasVisibleAnswer(content)) {
-    collapseDockedExecutionPlan(container, messageId);
-  }
   updateAgentActivityPanel(
     container,
     messageId,
-    activeMessage.reasoning || "",
+    activeMessage.reasoning ?? "",
     content,
     true,
     activeMessage.turnUsage,
     isDockedExecutionPlanVisible(container),
   );
-
-  ensureStreamingTypingIndicator(streamingEl, getCurrentTheme());
-
-  if (state.lastRenderedContent !== content) {
+  refreshContextWindowUsageForContainer(container);
+  if (contentChanged) {
     const chatHistory = container.querySelector(
       "#chat-history",
     ) as HTMLElement | null;
@@ -295,23 +290,22 @@ function renderStreamingTextNow(
       updateChatHistoryScrollBottomButton(chatHistory);
     }
   }
-  state.lastRenderedContent = content;
   return true;
 }
 
 function scheduleStreamingTextRender(
   container: HTMLElement,
   manager: ChatManager,
-  content: string,
   messageId: string,
   markdownOptions: MarkdownRenderOptions,
+  content?: string,
+  immediate = false,
 ): void {
   let state = streamingTextRenderStates.get(container);
   if (!state || state.messageId !== messageId) {
     cancelPendingStreamingTextRender(container);
     state = {
       messageId,
-      pendingContent: content,
       lastRenderedContent: "",
       lastPresentationArtifactSignature: "",
       lastRenderAt: 0,
@@ -321,63 +315,30 @@ function scheduleStreamingTextRender(
     streamingTextRenderStates.set(container, state);
   }
 
-  state.pendingContent = content;
-  const activeMessage = manager
-    .getActiveSession()
-    ?.messages.find((message) => message.id === messageId);
-  const presentationArtifactChanged =
-    activeMessage?.role === "assistant" &&
-    getPresentationArtifactSignature(activeMessage) !==
-      state.lastPresentationArtifactSignature;
-  if (
-    state.pendingContent === state.lastRenderedContent &&
-    !presentationArtifactChanged
-  ) {
-    return;
-  }
+  // Do not hold the first answer behind a pending tool or reasoning paint.
+  const paintNow = immediate || (Boolean(content) && !state.pendingContent);
+  if (content !== undefined) state.pendingContent = content;
+  if (state.timeoutId !== null && !paintNow) return;
 
   const render = () => {
-    const latestState = streamingTextRenderStates.get(container);
-    if (!latestState || latestState.messageId !== messageId) {
-      return;
-    }
-    latestState.timeoutId = null;
-    const nextContent = latestState.pendingContent;
-    const renderStartedAt = Date.now();
-    if (
-      !renderStreamingTextNow(
-        container,
-        manager,
-        latestState,
-        nextContent,
-        messageId,
-        markdownOptions,
-      )
-    ) {
+    if (streamingTextRenderStates.get(container) !== state) return;
+    state.timeoutId = null;
+    const started = Date.now();
+    if (!renderStreamingTextNow(container, manager, state, markdownOptions)) {
       streamingTextRenderStates.delete(container);
       return;
     }
-    latestState.lastRenderAt = Date.now();
-    latestState.lastRenderDurationMs =
-      latestState.lastRenderAt - renderStartedAt;
+    state.lastRenderAt = Date.now();
+    state.lastRenderDurationMs = state.lastRenderAt - started;
   };
 
-  const elapsed = Date.now() - state.lastRenderAt;
-  const interval = getStreamingRenderInterval(
-    state.pendingContent.length,
-    state.lastRenderDurationMs,
-  );
-  if (elapsed >= interval) {
-    if (state.timeoutId) {
-      clearTimeout(state.timeoutId);
-      state.timeoutId = null;
-    }
+  const interval = getStreamingRenderInterval(state.lastRenderDurationMs);
+  const delay = interval - (Date.now() - state.lastRenderAt);
+  if (paintNow || delay <= 0) {
+    if (state.timeoutId !== null) clearTimeout(state.timeoutId);
     render();
-    return;
-  }
-
-  if (!state.timeoutId) {
-    state.timeoutId = setTimeout(render, interval - elapsed);
+  } else {
+    state.timeoutId = setTimeout(render, delay);
   }
 }
 
@@ -2295,6 +2256,21 @@ function setupChatManagerCallbacks(
     const activeSession = manager.getActiveSession();
     if (activeSession) context.renderMessages(activeSession.messages);
   });
+  const streamingMarkdown = createChatMarkdownRenderOptions({
+    getCurrentItem: () =>
+      getQuoteNavigationItem(manager.getActiveSession(), moduleCurrentItem),
+    appendError: context.appendError,
+    enableSourceActions: false,
+  });
+  streamingMarkdown.presentationCancelAction = {
+    label: getString("chat-presentation-progress-cancel"),
+    busyLabel: getString("chat-presentation-progress-cancelling"),
+    onCancel: () => {
+      const session = manager.getActiveSession();
+      return session ? manager.cancelSessionTurn(session.id) : false;
+    },
+    onError: (error) => context.appendError(error.message),
+  };
   manager.setCallbacks({
     onMessageUpdate: (messages) => {
       ztoolkit.log(
@@ -2306,63 +2282,22 @@ function setupChatManagerCallbacks(
       updateModelSelectorDisplay(container);
       refreshContextWindowUsageForContainer(container);
     },
-    onStreamingUpdate: (content, messageId) => {
-      if (container) {
-        refreshContextWindowUsageForContainer(container);
-        const streamingMarkdown = createChatMarkdownRenderOptions({
-          getCurrentItem: () =>
-            getQuoteNavigationItem(
-              manager.getActiveSession(),
-              moduleCurrentItem,
-            ),
-          appendError: context.appendError,
-          enableSourceActions: false,
-        });
-        streamingMarkdown.presentationCancelAction = {
-          label: getString("chat-presentation-progress-cancel"),
-          busyLabel: getString("chat-presentation-progress-cancelling"),
-          onCancel: () => {
-            const session = manager.getActiveSession();
-            return session ? manager.cancelSessionTurn(session.id) : false;
-          },
-          onError: (error) => context.appendError(error.message),
-        };
-        scheduleStreamingTextRender(
-          container,
-          manager,
-          content,
-          messageId,
-          streamingMarkdown,
-        );
-      }
-    },
-    onReasoningUpdate: (reasoning, messageId) => {
-      if (container) {
-        refreshContextWindowUsageForContainer(container);
-        const activeMessage = manager
-          .getActiveSession()
-          ?.messages.find((message) => message.id === messageId);
-        if (
-          !activeMessage ||
-          activeMessage.role !== "assistant" ||
-          activeMessage.streamingState !== "in_progress"
-        ) {
-          return;
-        }
-        if (assistantContentHasVisibleAnswer(activeMessage.content)) {
-          collapseDockedExecutionPlan(container, messageId);
-        }
-        updateAgentActivityPanel(
-          container,
-          messageId,
-          reasoning,
-          activeMessage.content,
-          true,
-          activeMessage.turnUsage,
-          isDockedExecutionPlanVisible(container),
-        );
-      }
-    },
+    onStreamingUpdate: (content, messageId, immediate) =>
+      scheduleStreamingTextRender(
+        container,
+        manager,
+        messageId,
+        streamingMarkdown,
+        content,
+        immediate,
+      ),
+    onReasoningUpdate: (_reasoning, messageId) =>
+      scheduleStreamingTextRender(
+        container,
+        manager,
+        messageId,
+        streamingMarkdown,
+      ),
     onExecutionPlanUpdate: (plan) => {
       context.renderExecutionPlan(plan);
     },

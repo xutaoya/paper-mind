@@ -25,6 +25,7 @@ import type { ThemeColors } from "./types";
 import { showChatPanelToast } from "./ChatPanelToast";
 import { HTML_NS } from "./types";
 import {
+  assistantContentHasVisibleAnswer,
   formatMarkdownForMessageCopy,
   messageHasAgentActivityContent,
   type MarkdownRenderOptions,
@@ -2568,6 +2569,7 @@ export function isDockedExecutionPlanVisible(container: HTMLElement): boolean {
 export function collapseDockedExecutionPlan(
   container: HTMLElement,
   messageId: string,
+  content?: string,
 ): void {
   const panel = container.querySelector(
     "#chat-execution-plan-panel",
@@ -2575,7 +2577,11 @@ export function collapseDockedExecutionPlan(
   const todoRoot = panel?.querySelector(
     ".paperchat-todo-list-root",
   ) as HTMLElement | null;
-  if (!todoRoot || todoRoot.dataset.collapsedForMessageId === messageId) {
+  if (
+    !todoRoot ||
+    todoRoot.dataset.collapsedForMessageId === messageId ||
+    (content !== undefined && !assistantContentHasVisibleAnswer(content))
+  ) {
     return;
   }
   // Later answer/reasoning chunks must preserve the user's disclosure choice.

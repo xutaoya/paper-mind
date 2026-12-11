@@ -101,7 +101,11 @@ export interface ChatPanelContext {
   // Callbacks reference for multi-doc selector
   callbacks?: {
     onMessageUpdate?: (messages: ChatMessage[]) => void;
-    onStreamingUpdate?: (content: string, messageId: string) => void;
+    onStreamingUpdate?: (
+      content: string,
+      messageId: string,
+      immediate?: boolean,
+    ) => void;
     onReasoningUpdate?: (
       reasoning: string,
       messageId: string,

@@ -117,6 +117,72 @@ describe("panel memory lifecycle in Zotero", function () {
     }
   });
 
+  it("coalesces reasoning bursts, shows the first answer immediately and discards pending paints on interruption", async function () {
+    setPref("panelMode", "floating");
+    showPanel();
+    const manager = getChatManager() as any;
+    await waitFor(
+      () =>
+        !!opened?.document.querySelector("#chat-message-input") &&
+        !!manager.onStreamingUpdate &&
+        !!manager.getActiveSession(),
+      "stream start",
+    );
+    const session = manager.getActiveSession();
+    const previous = session.messages;
+    const message = {
+      id: "replay-assistant",
+      role: "assistant",
+      timestamp: Date.now(),
+      content: "",
+      reasoning: "",
+      streamingState: "in_progress",
+    };
+    try {
+      session.messages = [...previous, message];
+      manager.onMessageUpdate(session.messages);
+      const doc = opened!.document;
+      const activity = doc.querySelector(
+        '[data-agent-activity-for="replay-assistant"]',
+      )!;
+      const observer = new opened!.MutationObserver(() => {});
+      observer.observe(activity, {
+        attributes: true,
+        attributeFilter: ["data-agent-reasoning"],
+      });
+      for (let i = 0; i < 100; i++) {
+        message.reasoning += "片段";
+        manager.onReasoningUpdate(message.reasoning, message.id);
+      }
+      const writes = observer.takeRecords().length;
+      observer.disconnect();
+      assert.equal(writes, 1);
+      message.content =
+        '<tool-call status="completed"><tool-name>read</tool-name><tool-status>Done</tool-status></tool-call>';
+      manager.onStreamingUpdate(message.content, message.id);
+      message.content += "\n\n首段";
+      manager.onStreamingUpdate(message.content, message.id, true);
+      assert.include(
+        doc.querySelector('[data-streaming-content-for="replay-assistant"]')
+          ?.textContent,
+        "首段",
+      );
+      message.content += "，最后的片段。";
+      manager.onStreamingUpdate(message.content, message.id);
+      message.streamingState = "interrupted";
+      manager.onMessageUpdate(session.messages);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const bubble = doc.querySelector('[data-message-id="replay-assistant"]')!;
+      assert.include(bubble.textContent, "首段，最后的片段。");
+      assert.isNull(bubble.querySelector("[data-streaming-content-for]"));
+    } finally {
+      session.messages = previous;
+      manager.onMessageUpdate?.(previous);
+      hidePanel();
+      await waitFor(() => !isPanelShown(), "stream close");
+    }
+  });
+
   it("does not restore callbacks when initialization finishes after close", async function () {
     const manager = getChatManager() as any;
     const originalInit = manager.init;

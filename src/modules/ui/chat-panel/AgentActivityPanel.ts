@@ -37,7 +37,7 @@ const ACTIVITY_ENDED_AT_ATTR = "data-agent-activity-ended-at";
 const ACTIVITY_TURN_USAGE_ATTR = "data-agent-turn-usage";
 const AGENT_ACTIVITY_THINKING_LABEL = "Thinking...";
 const MAX_REASONING_LINES_WHILE_WORKING = 12;
-const REASONING_MARKDOWN_RENDER_INTERVAL_MS = 240;
+const REASONING_MARKDOWN_RENDER_INTERVAL_MS = 80;
 
 const agentActivityStyledDocuments = new WeakSet<Document>();
 const liveTurnTokenTrackers = new WeakMap<
@@ -258,6 +258,7 @@ function normalizeReasoningText(reasoning: string): string {
 }
 
 function extractToolEntries(content: string): ParsedToolCallEntry[] {
+  if (!content.includes("<tool-call")) return [];
   return parseToolCallFragments(content)
     .filter(
       (fragment): fragment is Extract<typeof fragment, { kind: "tool" }> =>
@@ -1094,6 +1095,9 @@ export function createAgentActivityPanel(
     setDisclosureOpen(disclosure, viewport, expanded, false, hasActivityItems);
   }
 
+  let lastWorkingRows:
+    | { reasoning: string; toolPrefix: string; hideTools: boolean }
+    | undefined;
   const updateSummary = () => {
     const isWorkingNow =
       container.getAttribute("data-agent-working") === "true";
@@ -1111,6 +1115,21 @@ export function createAgentActivityPanel(
       reasoning,
       content,
     );
+    if (isWorkingNow) {
+      const hideTools = shouldHideToolActivityRows(list);
+      const end = hideTools ? -1 : content.lastIndexOf("</tool-call>");
+      const toolPrefix =
+        end < 0 ? "" : content.slice(0, end + "</tool-call>".length);
+      if (
+        lastWorkingRows?.reasoning === reasoning &&
+        lastWorkingRows.toolPrefix === toolPrefix &&
+        lastWorkingRows.hideTools === hideTools
+      )
+        return;
+      lastWorkingRows = { reasoning, toolPrefix, hideTools };
+    } else {
+      lastWorkingRows = undefined;
+    }
     const currentStats = syncActivityRows(
       doc,
       theme,
@@ -1252,6 +1271,7 @@ export function updateAgentActivityPanel(
   );
 
   const hasContent =
+    isWorking ||
     Boolean(reasoning.trim()) ||
     (!hideToolActivityRows && extractToolEntries(content).length > 0);
   const hasMetadata = getReasoningTokenCount(turnUsage) > 0;

@@ -12,7 +12,10 @@ import {
   setupFloatingWindowPin,
   setFloatingWindowPinned,
 } from "../src/modules/ui/chat-panel/FloatingWindowPin";
-import { renderMarkdownToElement } from "../src/modules/ui/chat-panel/MarkdownRenderer";
+import {
+  renderMarkdownToElement,
+  renderStreamingMarkdownToElement,
+} from "../src/modules/ui/chat-panel/MarkdownRenderer";
 
 describe("floating composer styles in Zotero", function () {
   this.timeout(10000);
@@ -72,6 +75,107 @@ describe("floating composer styles in Zotero", function () {
     assert.equal(win.getComputedStyle(effect).pointerEvents, "none");
     assert.equal(win.getComputedStyle(effect).opacity, "0");
     assert.equal(effect.getAttribute("aria-hidden"), "true");
+  });
+
+  it("reuses streamed MathML across tool calls and resolves forward, replaced and ambiguous equation references", function () {
+    const doc = win.document;
+    const host = doc.createElementNS(
+      "http://www.w3.org/1999/xhtml",
+      "div",
+    ) as HTMLElement;
+    container.appendChild(host);
+    const options = { suppressToolCallCards: true };
+    const paint = (text: string) =>
+      renderStreamingMarkdownToElement(host, text, "turn", options);
+    const ref = () =>
+      host.querySelector<HTMLElement>('[data-equation-reference="2"]');
+    const intro = "见式 (2)。\n\n";
+    const card =
+      '<tool-call status="completed"><tool-name>read</tool-name><tool-status>Done</tool-status></tool-call>\n\n';
+    const formula = "$$\nx = 2 \\tag{2}\n$$\n\n";
+    paint(intro + card + "下一段");
+    const firstParagraph = host.querySelector("p");
+    assert.isNull(ref());
+    const body = intro + card + formula;
+    paint(body + "见式 (2)");
+    const math = host.querySelector("math");
+    const firstReference = ref();
+    assert.exists(firstReference);
+    assert.exists(math);
+    paint(body + "见式 (2) 的定义。");
+    assert.strictEqual(host.querySelector("p"), firstParagraph);
+    assert.strictEqual(host.querySelector("math"), math);
+    assert.strictEqual(ref(), firstReference);
+    assert.lengthOf(host.querySelectorAll("[data-equation-reference]"), 2);
+    paint(body + formula);
+    assert.isNull(ref());
+    paint(intro + card + formula.replace("x = 2", "y = 3"));
+    assert.exists(ref());
+    ref()!.dispatchEvent(new win.FocusEvent("focusin", { bubbles: true }));
+    const preview = doc.querySelector("#paperchat-math-formula-preview math");
+    assert.include(preview?.textContent, "y");
+    paint(intro);
+    assert.isNull(ref());
+    assert.include(host.textContent, "见式 (2)");
+  });
+
+  it("appends prose inside the live paragraph and matches a fresh render as Markdown closes", function () {
+    const doc = win.document;
+    const el = () =>
+      doc.createElementNS("http://www.w3.org/1999/xhtml", "div") as HTMLElement;
+    const host = el();
+    container.appendChild(host);
+    const intro = "# 方法\n\n见 [定义][def]。\n\n$$\nx=2 \\tag{2}\n$$\n\n";
+    const options = {
+      suppressSourceGroupCards: true,
+      suppressToolCallCards: true,
+    };
+    let text = intro + "**推导** $x$ 随时间变化";
+    const paint = () => {
+      renderStreamingMarkdownToElement(host, text, "turn", options);
+      const full = el();
+      renderMarkdownToElement(full, text, "turn", options);
+      assert.equal(host.firstElementChild!.innerHTML, full.innerHTML);
+    };
+    paint();
+    const paragraph = host.firstElementChild!.lastElementChild!;
+    const math = paragraph.querySelector("math");
+    assert.exists(math);
+    text += "，如式 (2)";
+    paint();
+    assert.strictEqual(host.firstElementChild!.lastElementChild, paragraph);
+    assert.strictEqual(paragraph.querySelector("math"), math);
+    assert.exists(paragraph.querySelector('[data-equation-reference="2"]'));
+    for (const delta of [
+      " 所示。\n\n步骤",
+      "\n---",
+      "\n\n- 开始",
+      "\n\n- **结束**",
+      "\n\n| 输入 | 输出 |",
+      "\n| --- | --- |\n| $x$ | $y$ |",
+      "\n\n```ts\nconst x = 2;",
+      "\n```",
+      "\n\n[def]: https://example.com/definition",
+    ]) {
+      text += delta;
+      paint();
+    }
+    text = text.replace(
+      "https://example.com/definition",
+      "https://example.com/revised",
+    );
+    paint();
+    assert.equal(
+      host.querySelector("a")?.getAttribute("href"),
+      "https://example.com/revised",
+    );
+
+    text = "**见式 (2)** 得到结果。\n\n$$x=2 \\tag{2}$$";
+    paint();
+    assert.exists(host.querySelector('[data-equation-reference="2"]'));
+    text = "**见式 (2)** 得到结果。追加说明。";
+    paint();
+    assert.isNull(host.querySelector('[data-equation-reference="2"]'));
   });
 
   it("keeps long MathML above a thin scrollbar in floating and sidebar modes", function () {

@@ -417,7 +417,13 @@ describe("chat message exact navigation", function () {
       }
     };
 
-    collapseDockedExecutionPlan(asElement(container), "answer-1");
+    collapseDockedExecutionPlan(
+      asElement(container),
+      "answer-1",
+      '<tool-call status="calling">',
+    );
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    collapseDockedExecutionPlan(asElement(container), "answer-1", "第一章");
     assert.equal(trigger.getAttribute("aria-expanded"), "false");
     assert.equal(body.style.maxHeight, "0px");
 

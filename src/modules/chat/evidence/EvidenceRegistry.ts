@@ -240,12 +240,34 @@ export interface SanitizedEvidenceContent {
   referencedRecords: EvidenceRecord[];
 }
 
+/** Validated snapshot shared by the parser and the numbered citations in one render. */
+export class EvidenceReferenceIndex {
+  readonly records: EvidenceRecord[];
+  readonly byId: ReadonlyMap<string, { record: EvidenceRecord; index: number }>;
+
+  constructor(availableRecords?: EvidenceRecord[]) {
+    this.records = normalizeEvidenceRecords(availableRecords);
+    this.byId = new Map(
+      this.records.map((record, index) => [record.id, { record, index }]),
+    );
+  }
+
+  sanitize(content: string): SanitizedEvidenceContent {
+    return sanitizeIndexedEvidenceReferences(content, this.byId);
+  }
+}
+
 export function sanitizeEvidenceReferences(
   content: string,
   availableRecords: EvidenceRecord[],
 ): SanitizedEvidenceContent {
-  const records = normalizeEvidenceRecords(availableRecords);
-  const byId = new Map(records.map((record) => [record.id, record]));
+  return new EvidenceReferenceIndex(availableRecords).sanitize(content);
+}
+
+function sanitizeIndexedEvidenceReferences(
+  content: string,
+  byId: EvidenceReferenceIndex["byId"],
+): SanitizedEvidenceContent {
   const referencedIds: string[] = [];
   const seenReferencedIds = new Set<string>();
   let sanitized = "";
@@ -284,7 +306,7 @@ export function sanitizeEvidenceReferences(
   return {
     content: sanitized,
     referencedRecords: referencedIds
-      .map((id) => byId.get(id))
+      .map((id) => byId.get(id)?.record)
       .filter((record): record is EvidenceRecord => !!record),
   };
 }

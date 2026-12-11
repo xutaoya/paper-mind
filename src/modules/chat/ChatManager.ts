@@ -69,12 +69,11 @@ import {
   finalizeAntigravityExecutionPlan,
   formatAntigravityStatsModelName,
   getAntigravityService,
-  mergeAntigravityToolCallUpdate,
+  ExternalAgentTurnContent,
   pickAntigravityPermissionOption,
-  renderAntigravityContentSegments,
   resolveAntigravityTurnTokenUsage,
   shouldAutoAllowAntigravityPermission,
-  type AntigravityContentSegment,
+  type AntigravityToolCallInfo,
   type AntigravityUsageInfo,
 } from "../antigravity";
 import { getCodexService } from "../codex";
@@ -300,7 +299,11 @@ export class ChatManager {
 
   // UI回调
   private onMessageUpdate?: (messages: ChatMessage[]) => void;
-  private onStreamingUpdate?: (content: string, messageId: string) => void;
+  private onStreamingUpdate?: (
+    content: string,
+    messageId: string,
+    immediate?: boolean,
+  ) => void;
   private onReasoningUpdate?: (
     reasoning: string,
     messageId: string,
@@ -703,7 +706,11 @@ export class ChatManager {
    */
   setCallbacks(callbacks: {
     onMessageUpdate?: (messages: ChatMessage[]) => void;
-    onStreamingUpdate?: (content: string, messageId: string) => void;
+    onStreamingUpdate?: (
+      content: string,
+      messageId: string,
+      immediate?: boolean,
+    ) => void;
     onReasoningUpdate?: (
       reasoning: string,
       messageId: string,
@@ -2651,25 +2658,37 @@ export class ChatManager {
     );
     notifyExecutionPlan();
 
-    const segments: AntigravityContentSegment[] = [];
-    const toolIndexById = new Map<string, number>();
-    const toolStatusLabels = {
+    const turnContent = new ExternalAgentTurnContent({
       calling: getString("tool-status-calling"),
       completed: getString("tool-status-done"),
       error: getString("tool-status-error"),
-    };
+    });
 
-    const renderSegments = (): string =>
-      renderAntigravityContentSegments(segments, toolStatusLabels);
-
-    const flushStreaming = (): void => {
-      assistantMessage.content = renderSegments();
+    let awaitingAnswer = true;
+    const flushStreaming = (immediate = false): void => {
+      assistantMessage.content = turnContent.content;
       if (
         this.isSessionTracked(sendingSession, sessionRunId) &&
         this.isSessionActive(sendingSession)
       ) {
-        this.onStreamingUpdate?.(assistantMessage.content, assistantMessage.id);
+        this.onStreamingUpdate?.(
+          assistantMessage.content,
+          assistantMessage.id,
+          immediate,
+        );
       }
+    };
+
+    const updateTool = (toolCall: AntigravityToolCallInfo): void => {
+      const info = turnContent.updateTool(toolCall);
+      if (sendingSession.executionPlan && !hasNativeAcpPlan) {
+        sendingSession.executionPlan = applyAntigravityToolCallToPlan(
+          sendingSession.executionPlan,
+          info,
+        );
+        notifyExecutionPlan();
+      }
+      flushStreaming();
     };
 
     let titleUpdatedByAcp = false;
@@ -2684,12 +2703,6 @@ export class ChatManager {
     ): void => {
       if (tokenStatsRecorded) return;
       tokenStatsRecorded = true;
-      const answerText = segments
-        .filter(
-          (seg): seg is { kind: "text"; text: string } => seg.kind === "text",
-        )
-        .map((seg) => seg.text)
-        .join("");
       const resolved = resolveAntigravityTurnTokenUsage({
         promptUsage,
         contextUsedBeforeTurn,
@@ -2697,7 +2710,7 @@ export class ChatManager {
           latestContextUsed ??
           antigravity.getSessionUsage(sendingSession.id)?.used,
         estimatedInputTokens: estimateTextTokens(finalContent),
-        estimatedOutputTokens: estimateTextTokens(answerText),
+        estimatedOutputTokens: estimateTextTokens(turnContent.answerText),
         estimatedReasoningTokens: estimateTextTokens(
           assistantMessage.reasoning || "",
         ),
@@ -2760,73 +2773,14 @@ export class ChatManager {
             }
           },
           onTextDelta: (delta) => {
-            const last = segments[segments.length - 1];
-            if (last && last.kind === "text") {
-              last.text += delta;
-            } else {
-              segments.push({ kind: "text", text: delta });
-            }
-            flushStreaming();
+            turnContent.appendText(delta);
+            const firstAnswer = awaitingAnswer && /\S/.test(delta);
+            if (firstAnswer) awaitingAnswer = false;
+            flushStreaming(firstAnswer);
           },
-          onToolCall: (toolCall) => {
-            let mergedInfo = toolCall;
-            const existingIdx = toolIndexById.get(toolCall.toolCallId);
-            if (existingIdx !== undefined) {
-              const existing = segments[existingIdx];
-              if (existing && existing.kind === "tool") {
-                existing.info = mergeAntigravityToolCallUpdate(
-                  existing.info,
-                  toolCall,
-                );
-                mergedInfo = existing.info;
-              }
-            } else {
-              toolIndexById.set(toolCall.toolCallId, segments.length);
-              segments.push({
-                kind: "tool",
-                id: toolCall.toolCallId,
-                info: toolCall,
-              });
-            }
-            if (sendingSession.executionPlan) {
-              sendingSession.executionPlan = applyAntigravityToolCallToPlan(
-                sendingSession.executionPlan,
-                mergedInfo,
-                { hasNativePlan: hasNativeAcpPlan },
-              );
-              notifyExecutionPlan();
-            }
-            flushStreaming();
-          },
+          onToolCall: updateTool,
           onToolCallUpdate: (toolCall) => {
-            let mergedInfo = toolCall;
-            const existingIdx = toolIndexById.get(toolCall.toolCallId);
-            if (existingIdx !== undefined) {
-              const existing = segments[existingIdx];
-              if (existing && existing.kind === "tool") {
-                existing.info = mergeAntigravityToolCallUpdate(
-                  existing.info,
-                  toolCall,
-                );
-                mergedInfo = existing.info;
-              }
-            } else if (toolCall.toolCallId) {
-              toolIndexById.set(toolCall.toolCallId, segments.length);
-              segments.push({
-                kind: "tool",
-                id: toolCall.toolCallId,
-                info: toolCall,
-              });
-            }
-            if (sendingSession.executionPlan) {
-              sendingSession.executionPlan = applyAntigravityToolCallToPlan(
-                sendingSession.executionPlan,
-                mergedInfo,
-                { hasNativePlan: hasNativeAcpPlan },
-              );
-              notifyExecutionPlan();
-            }
-            flushStreaming();
+            if (toolCall.toolCallId) updateTool(toolCall);
           },
           onPlanUpdate: (entries) => {
             if (entries.length === 0) return;
@@ -2957,7 +2911,7 @@ export class ChatManager {
         },
       );
 
-      assistantMessage.content = renderSegments();
+      assistantMessage.content = turnContent.content;
       assistantMessage.streamingState = undefined;
       assistantMessage.timestamp = Date.now();
       sendingSession.updatedAt = Date.now();
@@ -2988,7 +2942,7 @@ export class ChatManager {
       return true;
     } catch (error) {
       if (isAbortError(error) || abortSignal?.aborted) {
-        assistantMessage.content = renderSegments();
+        assistantMessage.content = turnContent.content;
         assistantMessage.streamingState = "interrupted";
         finalizePlan("cancelled");
         recordAntigravityTurnStats(null);
@@ -3008,7 +2962,7 @@ export class ChatManager {
       }
 
       ztoolkit.log("[ChatManager] Antigravity turn failed:", error);
-      assistantMessage.content = renderSegments();
+      assistantMessage.content = turnContent.content;
       assistantMessage.streamingState = "interrupted";
       finalizePlan("failed");
       await this.sessionStorage.updateMessageContent(

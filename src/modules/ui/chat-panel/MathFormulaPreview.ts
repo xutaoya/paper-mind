@@ -57,8 +57,16 @@ export function getMathEquationNumber(latex: string): string | null {
   return getMathEquationNumbers(latex)[0] ?? null;
 }
 
+const equationTargetsByRoot = new WeakMap<
+  HTMLElement,
+  Map<string, HTMLElement>
+>();
+
 /** Bind references only to numbered formulas in this rendered answer. */
-export function bindMathEquationReferences(root: HTMLElement): void {
+export function bindMathEquationReferences(
+  root: HTMLElement,
+  unchangedBlocks = 0,
+): void {
   const doc = root.ownerDocument;
   if (!doc.defaultView || typeof doc.createTreeWalker !== "function") return;
   const equations = new Map<string, HTMLElement>();
@@ -76,13 +84,42 @@ export function bindMathEquationReferences(root: HTMLElement): void {
       }
     });
   for (const number of ambiguous) equations.delete(number);
+  const previous = equationTargetsByRoot.get(root);
+  const sameTargets =
+    equations.size === (previous?.size ?? 0) &&
+    Array.from(equations).every(
+      ([number, target]) => previous?.get(number) === target,
+    );
+  if (equations.size) equationTargetsByRoot.set(root, equations);
+  else equationTargetsByRoot.delete(root);
+  if (previous && !sameTargets) {
+    // A later equation may resolve a forward reference, replace its target or
+    // make its number ambiguous. Retain the surrounding paragraphs and MathML.
+    root
+      .querySelectorAll<HTMLElement>("[data-equation-reference]")
+      .forEach((ref) => {
+        const target = equations.get(
+          ref.getAttribute("data-equation-reference")!.toLowerCase(),
+        );
+        if (target) referenceTargets.set(ref, target);
+        else ref.replaceWith(doc.createTextNode(ref.textContent || ""));
+      });
+  }
   if (equations.size === 0) return;
 
   const walker = doc.createTreeWalker(root, 4 /* SHOW_TEXT */);
   const pattern = new RegExp(`[（(]\\s*(${EQUATION_NUMBER})\\s*[)）]`, "g");
   const texts: Text[] = [];
-  let node: Node | null;
-  while ((node = walker.nextNode())) {
+  let first: Node | null;
+  if (sameTargets && unchangedBlocks > 0) {
+    first = root.childNodes[unchangedBlocks];
+    if (!first) return;
+    walker.currentNode = first;
+  } else {
+    first = walker.nextNode();
+  }
+  for (let node = first; node; node = walker.nextNode()) {
+    if (node.nodeType !== 3) continue;
     const text = node as Text;
     pattern.lastIndex = 0;
     if (

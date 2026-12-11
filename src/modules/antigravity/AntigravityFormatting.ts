@@ -311,6 +311,15 @@ export function buildAntigravityToolCallTag(
   return card;
 }
 
+function separatorAfterTool(text: string): string {
+  return text && !text.startsWith("\n\n") ? "\n\n" : "";
+}
+
+function separatorBeforeTool(previous: string): string {
+  if (!previous || previous.endsWith("\n\n")) return "";
+  return previous.endsWith("\n") ? "\n" : "\n\n";
+}
+
 /**
  * Render interleaved text and tool-call segments with clean paragraph padding
  * around tool cards so adjacent Markdown headings, lists, and tables always
@@ -325,24 +334,71 @@ export function renderAntigravityContentSegments(
     if (segment.kind === "text") {
       if (!segment.text) continue;
       const prev = parts[parts.length - 1];
-      if (
-        prev &&
-        prev.endsWith("</tool-call>") &&
-        !segment.text.startsWith("\n\n")
-      ) {
-        parts.push("\n\n");
-      }
+      if (prev?.endsWith("</tool-call>"))
+        parts.push(separatorAfterTool(segment.text));
       parts.push(segment.text);
     } else {
       const card = buildAntigravityToolCallTag(segment.info, labels);
       const prev = parts[parts.length - 1];
-      if (prev && !prev.endsWith("\n\n")) {
-        parts.push(prev.endsWith("\n") ? "\n" : "\n\n");
-      }
-      parts.push(card);
+      parts.push(separatorBeforeTool(prev || ""), card);
     }
   }
   return parts.join("");
+}
+
+/** Live Codex and ACP turns can append thousands of deltas after a single tool. */
+export class ExternalAgentTurnContent {
+  private readonly parts: string[] = [];
+  private readonly tools = new Map<
+    string,
+    { index: number; info: AntigravityToolCallInfo }
+  >();
+  private readonly completedText: string[] = [];
+  private throughLastTool = "";
+  private tail = "";
+
+  constructor(private readonly labels: AntigravityToolStatusLabels) {}
+
+  appendText(delta: string): void {
+    this.tail += delta;
+  }
+
+  get content(): string {
+    return this.throughLastTool
+      ? this.throughLastTool + separatorAfterTool(this.tail) + this.tail
+      : this.tail;
+  }
+
+  get answerText(): string {
+    return this.completedText.join("") + this.tail;
+  }
+
+  updateTool(update: AntigravityToolCallInfo): AntigravityToolCallInfo {
+    const slot = this.tools.get(update.toolCallId);
+    if (slot) {
+      slot.info = mergeAntigravityToolCallUpdate(slot.info, update);
+      const card = buildAntigravityToolCallTag(slot.info, this.labels);
+      if (this.parts[slot.index] !== card) {
+        this.parts[slot.index] = card;
+        this.throughLastTool = this.parts.join("");
+      }
+      return slot.info;
+    }
+
+    const text =
+      (this.throughLastTool ? separatorAfterTool(this.tail) : "") + this.tail;
+    const gap = separatorBeforeTool(this.tail || this.throughLastTool);
+    const card = buildAntigravityToolCallTag(update, this.labels);
+    if (this.tail) this.completedText.push(this.tail);
+    this.parts.push(text + gap, card);
+    this.tools.set(update.toolCallId, {
+      index: this.parts.length - 1,
+      info: update,
+    });
+    this.throughLastTool += text + gap + card;
+    this.tail = "";
+    return update;
+  }
 }
 
 export interface AntigravityApprovalTarget {

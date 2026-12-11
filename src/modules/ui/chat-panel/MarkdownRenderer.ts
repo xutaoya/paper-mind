@@ -37,9 +37,8 @@ import type { EvidenceRecord } from "../../../types/evidence";
 import type { PresentationToolCardArtifact } from "../../../types/chat";
 import type { PresentationCardProgress } from "../../presentation/contracts";
 import {
-  normalizeEvidenceRecords,
+  EvidenceReferenceIndex,
   parseEvidenceRefAttributeBody,
-  sanitizeEvidenceReferences,
 } from "../../chat/evidence";
 import { isTerminalPresentationArtifact } from "../../chat/presentation-artifacts";
 import {
@@ -536,7 +535,22 @@ function positionEvidencePopover(
   card.style.visibility = "visible";
 }
 
+const renderEvidenceIndex = Symbol("validated evidence");
+const emptyEvidenceIndex = new EvidenceReferenceIndex();
+
+function withRenderEvidence(
+  options: MarkdownRenderOptions,
+): MarkdownRenderOptions {
+  if (!options.evidenceRecords?.length || options[renderEvidenceIndex])
+    return options;
+  return {
+    ...options,
+    [renderEvidenceIndex]: new EvidenceReferenceIndex(options.evidenceRecords),
+  };
+}
+
 export interface MarkdownRenderOptions {
+  [renderEvidenceIndex]?: EvidenceReferenceIndex;
   /** Enable the trusted app-authored max-iterations settings action. */
   enableAgentMaxPlanningIterationsSettingsLink?: boolean;
   /** Project an unfinished PPT card into a terminal UI state. */
@@ -1394,18 +1408,22 @@ function appendMarkdownTokens(
 function parseMarkdownFragment(
   content: string,
   options: MarkdownRenderOptions,
+  stream?: StreamingParseState,
 ): ReturnType<typeof md.parse> {
   const normalized = stripIncompleteTrailingEvidenceReference(content).trim();
   if (!normalized) return [];
 
-  const { content: evidencePrepared } = sanitizeEvidenceReferences(
-    normalized,
-    normalizeEvidenceRecords(options.evidenceRecords),
-  );
+  const evidence = options[renderEvidenceIndex] ?? emptyEvidenceIndex;
+  const evidencePrepared = /<\/?evidence-ref\b/i.test(normalized)
+    ? evidence.sanitize(normalized).content
+    : normalized;
   const prepared = stripEscapedEvidenceReferenceMarkup(
     preprocessMathDelimiters(evidencePrepared),
   );
-  return md.parse(prepared, {});
+  const tail = md.parse(prepared, stream ? { stream } : {});
+  return stream?.previous && stream.prefixEnd
+    ? stream.previous.tokens.slice(0, stream.prefixEnd).concat(tail)
+    : tail;
 }
 
 function parseTagAttributes(attrs: string): Map<string, string> | null {
@@ -2337,10 +2355,7 @@ function formatEvidenceReferencesForMarkdownCopy(
   content: string;
   referencedRecords: Array<{ record: EvidenceRecord; citationNumber: number }>;
 } {
-  const records = normalizeEvidenceRecords(evidenceRecords);
-  const byId = new Map(
-    records.map((record, index) => [record.id, { record, index }]),
-  );
+  const { records, byId } = new EvidenceReferenceIndex(evidenceRecords);
   const referencedIds = new Set<string>();
   const formatted = content.replace(
     /<evidence-ref ids="(ev-[a-f0-9]{16}(?:,ev-[a-f0-9]{16})*)"\/>/g,
@@ -2749,6 +2764,7 @@ export function renderMarkdownToElement(
   const doc = element.ownerDocument;
   if (!doc) return;
   closeActiveEvidencePopover(doc);
+  options = withRenderEvidence(options);
   element.textContent = "";
 
   const preparedContent = options.suppressSourceGroupCards
@@ -2787,9 +2803,23 @@ export function renderMarkdownToElement(
 
 type MarkdownToken = ReturnType<typeof md.parse>[number];
 type RenderedMarkdownBlock = { end: number; node: ChildNode };
+interface StreamingFragment {
+  text: string;
+  tokens: MarkdownToken[];
+  referenceDefinitions?: string;
+}
+
+interface StreamingParseState {
+  previous?: StreamingFragment;
+  referenceDefinitions?: string;
+  prefixEnd: number;
+}
+
 interface StreamingMarkdownView {
   host: HTMLElement;
   dark?: boolean;
+  evidence?: EvidenceReferenceIndex;
+  fragments: StreamingFragment[];
   tokens: MarkdownToken[];
   blocks: RenderedMarkdownBlock[];
 }
@@ -2799,47 +2829,82 @@ const streamingMarkdownViews = new WeakMap<
   StreamingMarkdownView
 >();
 
-function getReusableStreamingMarkdown(
+function getStreamingProseFragments(
   content: string,
   options: MarkdownRenderOptions,
-): string | null {
+): string[] | null {
   // Interactions and trusted cards depend on data supplied outside the text.
   if (
     options.presentationArtifacts?.size ||
     options.blockquoteAction ||
     options.enableAgentMaxPlanningIterationsSettingsLink ||
-    options.evidenceRecords?.length ||
-    /<source-group\b/i.test(content)
+    (options.evidenceAction && options.evidenceRecords?.length)
   ) {
     return null;
   }
-  if (!content.includes("<tool-call")) return content;
+  if (/<source-group\b/i.test(content)) {
+    if (!options.suppressSourceGroupCards) return null;
+    content = stripSourceGroupMarkup(content);
+    if (/<source-group\b/i.test(content)) return null;
+  }
+  if (!content.includes("<tool-call")) return [content];
   if (!options.suppressToolCallCards) return null;
   const fragments = parseToolCallFragments(content);
-  let prose: string | undefined;
+  const prose: string[] = [];
   for (const fragment of fragments) {
     if (fragment.kind === "markdown") {
-      if (prose !== undefined) return null;
-      prose = fragment.content;
+      prose.push(fragment.content);
     } else if (isPresentationToolCallEntry(fragment.entry)) {
       return null;
     }
   }
-  return prose ?? "";
+  return prose;
 }
 
-function sameMarkdownToken(left: MarkdownToken, right: MarkdownToken): boolean {
+function sameBlockToken(left: MarkdownToken, right: MarkdownToken): boolean {
+  return (
+    left.type === right.type &&
+    left.tag === right.tag &&
+    left.nesting === right.nesting &&
+    left.level === right.level &&
+    left.markup === right.markup &&
+    left.hidden === right.hidden &&
+    left.content === right.content &&
+    left.info === right.info &&
+    (left.attrs === right.attrs ||
+      JSON.stringify(left.attrs) === JSON.stringify(right.attrs))
+  );
+}
+
+// Block parsing still sees the entire document. Only complete, unchanged blocks
+// skip the inline, linkify and typography passes. Link definitions are global.
+md.core.ruler.after("block", "reuse_streaming_blocks", (state) => {
+  const stream: StreamingParseState | undefined = state.env.stream;
+  if (!stream) return;
+  stream.referenceDefinitions = JSON.stringify(state.env.references);
+  const previous = stream.previous;
   if (
-    left.type !== right.type ||
-    left.tag !== right.tag ||
-    left.nesting !== right.nesting ||
-    left.content !== right.content ||
-    left.info !== right.info ||
-    (left.attrs !== right.attrs &&
-      JSON.stringify(left.attrs) !== JSON.stringify(right.attrs))
-  ) {
-    return false;
+    !previous ||
+    previous.referenceDefinitions !== stream.referenceDefinitions
+  )
+    return;
+  const limit = Math.min(previous.tokens.length, state.tokens.length);
+  for (let index = 0; index < limit; index++) {
+    const token = state.tokens[index];
+    if (!sameBlockToken(previous.tokens[index], token)) break;
+    if (token.level === 0 && token.nesting !== 1) stream.prefixEnd = index + 1;
   }
+  if (stream.prefixEnd) state.tokens = state.tokens.slice(stream.prefixEnd);
+});
+
+function sameMarkdownToken(left: MarkdownToken, right: MarkdownToken): boolean {
+  if (left === right) return true;
+  if (!sameBlockToken(left, right)) return false;
+  if (
+    left.type === "evidence_ref" &&
+    JSON.stringify(left.meta.ids) !== JSON.stringify(right.meta.ids)
+  )
+    return false;
   const children = left.children;
   const nextChildren = right.children;
   return children && nextChildren
@@ -2848,6 +2913,42 @@ function sameMarkdownToken(left: MarkdownToken, right: MarkdownToken): boolean {
           sameMarkdownToken(child, nextChildren[index]),
         )
     : children === nextChildren;
+}
+
+// A paragraph may contain already-typeset math and links before its growing
+// text node. Only append when the parsed inlines and the actual DOM agree.
+function appendParagraphTail(
+  node: ChildNode,
+  previous: MarkdownToken[],
+  next: MarkdownToken[],
+  start: number,
+): boolean {
+  if (
+    previous[start].type !== "paragraph_open" ||
+    next[start].type !== "paragraph_open"
+  )
+    return false;
+  const before = previous[start + 1].children;
+  const after = next[start + 1].children;
+  if (!before?.length || before.length !== after?.length) return false;
+  const last = before.length - 1;
+  const oldText = before[last];
+  const newText = after[last];
+  const text = node.lastChild;
+  if (
+    oldText.type !== "text" ||
+    newText.type !== "text" ||
+    text?.nodeType !== 3 ||
+    text.nodeValue !== oldText.content ||
+    !newText.content.startsWith(oldText.content) ||
+    /<evidence-ref\b/i.test(newText.content)
+  )
+    return false;
+  for (let i = 0; i < last; i++) {
+    if (!sameMarkdownToken(before[i], after[i])) return false;
+  }
+  (text as Text).appendData(newText.content.slice(oldText.content.length));
+  return true;
 }
 
 /**
@@ -2867,33 +2968,45 @@ export function renderStreamingMarkdownToElement(
     const host = doc.createElementNS(HTML_NS, "div") as HTMLElement;
     element.textContent = "";
     element.appendChild(host);
-    view = { host, tokens: [], blocks: [] };
+    view = { host, fragments: [], tokens: [], blocks: [] };
     streamingMarkdownViews.set(element, view);
   }
   const { host } = view;
-  const prose = getReusableStreamingMarkdown(content, options);
-  const tokens = prose === null ? null : parseMarkdownFragment(prose, options);
-  if (!tokens) {
+  options = withRenderEvidence(options);
+  const prose = getStreamingProseFragments(content, options);
+  if (prose === null) {
+    view.fragments = [];
     view.tokens = [];
     view.blocks = [];
+    view.evidence = undefined;
     renderMarkdownToElement(host, content, messageId, options);
     return;
   }
-  if (
-    tokens.some(
-      (token) =>
-        token.type === "math_block" &&
-        getMathEquationNumbers(normalizeMathContent(token.content)).length > 0,
-    )
-  ) {
-    view.tokens = [];
-    view.blocks = [];
-    closeActiveEvidencePopover(doc);
-    host.textContent = "";
-    appendMarkdownTokens(doc, host, tokens, options);
-    bindMathEquationReferences(host);
-    return;
-  }
+  const evidence = options[renderEvidenceIndex] ?? emptyEvidenceIndex;
+  const priorEvidence = view.evidence;
+  const sameEvidence =
+    priorEvidence === evidence ||
+    (priorEvidence?.records.length === evidence.records.length &&
+      evidence.records.every(
+        (record, index) =>
+          record.id === priorEvidence.records[index].id &&
+          record.quote === priorEvidence.records[index].quote,
+      ));
+  view.evidence = evidence;
+
+  // Each tool boundary is also a Markdown parse boundary in the final answer.
+  const fragments = prose.map((text, index) => {
+    const previous = sameEvidence ? view.fragments[index] : undefined;
+    if (previous?.text === text) return previous;
+    const stream: StreamingParseState = { previous, prefixEnd: 0 };
+    const tokens = parseMarkdownFragment(text, options, stream);
+    return { text, tokens, referenceDefinitions: stream.referenceDefinitions };
+  });
+  view.fragments = fragments;
+  const tokens =
+    fragments.length === 1
+      ? fragments[0].tokens
+      : fragments.flatMap((fragment) => fragment.tokens);
 
   const dark = isDarkMode();
   const blockEnds: number[] = [];
@@ -2904,8 +3017,13 @@ export function renderStreamingMarkdownToElement(
   });
 
   let keep = 0;
+  let unchangedBlocks = 0;
   let start = 0;
-  if (view.dark === dark && host.childNodes.length === view.blocks.length) {
+  if (
+    sameEvidence &&
+    view.dark === dark &&
+    host.childNodes.length === view.blocks.length
+  ) {
     for (const block of view.blocks) {
       if (blockEnds[keep] !== block.end || host.childNodes[keep] !== block.node)
         break;
@@ -2915,9 +3033,19 @@ export function renderStreamingMarkdownToElement(
         sameMarkdownToken(view.tokens[index], tokens[index])
       )
         index++;
-      if (index < block.end) break;
+      if (index < block.end) {
+        if (
+          block.end === start + 3 &&
+          appendParagraphTail(block.node, view.tokens, tokens, start)
+        ) {
+          start = block.end;
+          keep++;
+        }
+        break;
+      }
       start = block.end;
       keep++;
+      unchangedBlocks = keep;
     }
   }
 
@@ -2925,6 +3053,7 @@ export function renderStreamingMarkdownToElement(
   else while (host.childNodes.length > keep) host.removeChild(host.lastChild!);
 
   appendMarkdownTokens(doc, host, tokens.slice(start), options);
+  bindMathEquationReferences(host, unchangedBlocks);
   view.dark = dark;
   view.tokens = tokens;
   // Some ignored tokens produce no node. Rebuild those snapshots without
@@ -3435,11 +3564,6 @@ function appendInlineTextWithEvidenceRefs(
   }
 
   EVIDENCE_REF_INLINE_PATTERN.lastIndex = 0;
-  const trustedIds = new Set(
-    normalizeEvidenceRecords(options.evidenceRecords).map(
-      (record) => record.id,
-    ),
-  );
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = EVIDENCE_REF_INLINE_PATTERN.exec(content)) !== null) {
@@ -3448,12 +3572,12 @@ function appendInlineTextWithEvidenceRefs(
         doc.createTextNode(content.slice(lastIndex, match.index)),
       );
     }
-    const ids = parseEvidenceRefAttributeBody(match[1]).filter((id) =>
-      trustedIds.has(id),
+    appendEvidenceReference(
+      doc,
+      parent,
+      parseEvidenceRefAttributeBody(match[1]),
+      options,
     );
-    if (ids.length > 0) {
-      appendEvidenceReference(doc, parent, ids, options);
-    }
     lastIndex = match.index + match[0].length;
   }
   if (lastIndex < content.length) {
@@ -3467,10 +3591,7 @@ function appendEvidenceReference(
   ids: string[],
   options: MarkdownRenderOptions,
 ): void {
-  const records = normalizeEvidenceRecords(options.evidenceRecords);
-  const recordIndex = new Map(
-    records.map((record, index) => [record.id, { record, index }]),
-  );
+  const recordIndex = (options[renderEvidenceIndex] ?? emptyEvidenceIndex).byId;
   const resolved = ids
     .map((id) => recordIndex.get(id))
     .filter(
@@ -3825,6 +3946,7 @@ export function renderInlineTokens(
   tokens: ReturnType<typeof md.parse>,
   options: MarkdownRenderOptions = {},
 ): void {
+  options = withRenderEvidence(options);
   const stack: HTMLElement[] = [parent];
 
   for (const token of tokens) {

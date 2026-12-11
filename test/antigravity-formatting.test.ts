@@ -5,6 +5,7 @@ import {
   buildAntigravityToolCallTag,
   classifyAntigravityApprovalTarget,
   createAntigravityExecutionPlan,
+  ExternalAgentTurnContent,
   extractReadableToolOutput,
   finalizeAntigravityExecutionPlan,
   formatAntigravityStatsModelName,
@@ -129,6 +130,51 @@ describe("Antigravity formatting & permission helpers", function () {
 
     assert.include(rendered, "Let me check the paper.\n\n<tool-call");
     assert.include(rendered, "</tool-call>\n\n## Summary\n- Bullet 1");
+  });
+
+  it("streams exact snapshots across split newlines and late tool updates without reformatting earlier cards", function () {
+    const labels = { calling: "调用中", completed: "完成", error: "失败" };
+    const turn = new ExternalAgentTurnContent(labels);
+    let reads = 0;
+    const first = {
+      toolCallId: "a",
+      title: "search",
+      status: "completed",
+      get rawOutput() {
+        reads++;
+        return "result";
+      },
+    };
+    const second = { toolCallId: "b", title: "read", status: "in_progress" };
+    turn.appendText("# Start\n");
+    turn.updateTool(first);
+    turn.appendText("\n");
+    assert.isTrue(turn.content.endsWith("</tool-call>\n\n\n"));
+    turn.appendText("\n");
+    assert.isTrue(turn.content.endsWith("</tool-call>\n\n"));
+    turn.updateTool(second);
+    const initialReads = reads;
+    for (const word of ["A", " B", " C"]) {
+      turn.appendText(word);
+      assert.isTrue(turn.content.endsWith(word));
+    }
+    assert.equal(reads, initialReads);
+    turn.updateTool({ ...first, title: "Tool", content: "full result" });
+    turn.updateTool({ ...second, status: "completed" });
+    assert.equal(
+      turn.content,
+      renderAntigravityContentSegments(
+        [
+          { kind: "text", text: "# Start\n" },
+          { kind: "tool", id: "a", info: { ...first, content: "full result" } },
+          { kind: "text", text: "\n\n" },
+          { kind: "tool", id: "b", info: { ...second, status: "completed" } },
+          { kind: "text", text: "A B C" },
+        ],
+        labels,
+      ),
+    );
+    assert.equal(turn.answerText, "# Start\n\n\nA B C");
   });
 
   it("auto-allows read-only Zotero MCP tools but requires approval for write/shell tools", function () {

@@ -2045,6 +2045,47 @@ Missing label should not be parsed.
         return undefined;
       }
 
+      it("retains streamed citations across text updates and rechecks changed evidence", function () {
+        const originalZotero = (globalThis as any).Zotero;
+        (globalThis as any).Zotero = { getMainWindow: () => null };
+        const root = new FakeElement(new FakeDocument(), "div");
+        const records = [record];
+        const prefix = `结果。<evidence-ref ids="${record.id},${secondRecord.id}"/>`;
+        const source =
+          '<source-group type="item" key="ITEM0001" label="Paper">Excerpt</source-group>';
+        const paint = (tail: string) =>
+          renderStreamingMarkdownToElement(
+            root as unknown as HTMLElement,
+            [prefix, source, tail].join("\n\n"),
+            "turn",
+            { evidenceRecords: records, suppressSourceGroupCards: true },
+          );
+        const citation = (id: string) =>
+          findByAttribute(root, "data-evidence-ref", id);
+        try {
+          paint("讨论。");
+          const first = citation(record.id);
+          assert.equal(first?.textContent, "[1]");
+          assert.isUndefined(citation(secondRecord.id));
+          paint("讨论。下一段。");
+          assert.strictEqual(citation(record.id), first);
+
+          records.unshift(secondRecord);
+          paint("讨论。下一段。");
+          assert.equal(citation(record.id)?.textContent, "[2]");
+          assert.equal(citation(secondRecord.id)?.textContent, "[1]");
+          record.quote = "A changed passage with the old ID.";
+          paint("讨论。下一段。");
+          assert.isUndefined(citation(record.id));
+          records.length = 0;
+          paint("结束。");
+          assert.isUndefined(citation(secondRecord.id));
+          assert.notInclude(collectRenderedText(root), "evidence-ref");
+        } finally {
+          (globalThis as any).Zotero = originalZotero;
+        }
+      });
+
       it("resolves citations from message-local records and opens their preview", async function () {
         const originalZotero = (globalThis as { Zotero?: unknown }).Zotero;
         (globalThis as { Zotero?: unknown }).Zotero = {
