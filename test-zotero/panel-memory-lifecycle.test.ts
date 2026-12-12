@@ -148,7 +148,11 @@ describe("panel memory lifecycle in Zotero", function () {
       const observer = new opened!.MutationObserver(() => {});
       observer.observe(activity, {
         attributes: true,
-        attributeFilter: ["data-agent-reasoning"],
+        attributeFilter: [
+          "data-agent-reasoning",
+          "data-agent-content",
+          "data-agent-turn-usage",
+        ],
       });
       for (let i = 0; i < 100; i++) {
         message.reasoning += "片段";
@@ -156,7 +160,8 @@ describe("panel memory lifecycle in Zotero", function () {
       }
       const writes = observer.takeRecords().length;
       observer.disconnect();
-      assert.equal(writes, 1);
+      assert.equal(writes, 0);
+      assert.include(activity.textContent, "片段");
       message.content =
         '<tool-call status="completed"><tool-name>read</tool-name><tool-status>Done</tool-status></tool-call>';
       manager.onStreamingUpdate(message.content, message.id);

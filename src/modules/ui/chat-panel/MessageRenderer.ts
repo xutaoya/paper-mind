@@ -26,6 +26,7 @@ import { showChatPanelToast } from "./ChatPanelToast";
 import { HTML_NS } from "./types";
 import {
   assistantContentHasVisibleAnswer,
+  finishStreamingMarkdown,
   formatMarkdownForMessageCopy,
   messageHasAgentActivityContent,
   type MarkdownRenderOptions,
@@ -247,7 +248,7 @@ export function scrollChatHistoryToBottom(chatHistory: HTMLElement): void {
   cancelPendingMessageNavigation(chatHistory);
   chatHistory.scrollTop = chatHistory.scrollHeight;
   chatHistory.setAttribute(CHAT_HISTORY_AUTO_SCROLL_ATTR, "true");
-  updateChatHistoryScrollBottomButton(chatHistory);
+  updateChatHistoryScrollBottomButton(chatHistory, true);
 }
 
 /**
@@ -450,6 +451,7 @@ export function scrollToAndHighlightMessage(
 
 export function updateChatHistoryScrollBottomButton(
   chatHistory: HTMLElement,
+  scrolledToBottom = false,
 ): void {
   const button = chatHistory.parentElement?.querySelector(
     `#${CHAT_SCROLL_BOTTOM_BUTTON_ID}`,
@@ -460,10 +462,7 @@ export function updateChatHistoryScrollBottomButton(
     "#chat-execution-approval-panel",
   ) as HTMLElement | null;
   const bottomInset = Number(bottomPanel?.dataset.visibleHeight || 0);
-  const hasScrollableContent =
-    chatHistory.scrollHeight > chatHistory.clientHeight;
-  const shouldShow =
-    hasScrollableContent && !isChatHistoryNearBottom(chatHistory);
+  const shouldShow = !scrolledToBottom && !isChatHistoryNearBottom(chatHistory);
 
   button.style.bottom = `${16 + bottomInset}px`;
   button.style.opacity = shouldShow ? "1" : "0";
@@ -973,6 +972,38 @@ export function ensureStreamingTypingIndicator(
   content.appendChild(createTypingIndicator(content.ownerDocument, theme));
 }
 
+interface LiveReply {
+  wrapper: HTMLElement;
+  bubble: HTMLElement;
+  content: HTMLElement;
+}
+
+function findFinishingReply(
+  history: HTMLElement,
+  message?: ChatMessage,
+): LiveReply | undefined {
+  if (
+    !message ||
+    message.role !== "assistant" ||
+    message.isSystemNotice ||
+    message.streamingState === "in_progress"
+  )
+    return;
+  const wrapper = history.lastElementChild as HTMLElement | null;
+  if (wrapper?.getAttribute("data-message-id") !== message.id) return;
+  const content = wrapper.querySelector<HTMLElement>(
+    "[data-streaming-content-for]",
+  );
+  const bubble = content?.parentElement;
+  if (
+    !content ||
+    content.getAttribute("data-streaming-content-for") !== message.id ||
+    bubble?.parentElement !== wrapper
+  )
+    return;
+  return { wrapper, bubble, content };
+}
+
 /**
  * Create a message element for display in chat history
  */
@@ -987,25 +1018,28 @@ export function createMessageElement(
   renderOptions: MessageRenderOptions = {},
   attachedError?: ChatMessage,
   attachedNotices: ChatMessage[] = [],
+  live?: LiveReply,
 ): HTMLElement {
   // Handle system notices specially
   if (msg.isSystemNotice) {
     return createSystemNoticeElement(doc, msg, theme);
   }
 
-  const wrapper = createElement(
-    doc,
-    "div",
-    {
-      display: "block",
-      margin: "10px 0",
-      textAlign: msg.role === "user" ? "right" : "left",
-    },
-    {
-      class: `chat-message ${msg.role}-message`,
-      "data-message-id": msg.id,
-    },
-  );
+  const wrapper =
+    live?.wrapper ??
+    createElement(
+      doc,
+      "div",
+      {
+        display: "block",
+        margin: "10px 0",
+        textAlign: msg.role === "user" ? "right" : "left",
+      },
+      {
+        class: `chat-message ${msg.role}-message`,
+        "data-message-id": msg.id,
+      },
+    );
 
   // 根据角色设置气泡样式
   let bubbleStyle: Record<string, string>;
@@ -1054,35 +1088,39 @@ export function createMessageElement(
     };
   }
 
-  const bubble = createElement(
-    doc,
-    "div",
-    {
-      position: "relative",
-      wordWrap: "break-word",
-      textAlign: "left",
-      ...bubbleLayout,
-      ...bubbleStyle,
-    },
-    { class: bubbleClass },
-  );
+  const bubble =
+    live?.bubble ??
+    createElement(
+      doc,
+      "div",
+      {
+        position: "relative",
+        wordWrap: "break-word",
+        textAlign: "left",
+        ...bubbleLayout,
+        ...bubbleStyle,
+      },
+      { class: bubbleClass },
+    );
 
   const contentAttrs: Record<string, string> = { class: "chat-content" };
   if (msg.role === "assistant" && msg.streamingState === "in_progress") {
     contentAttrs["data-streaming-content-for"] = msg.id;
   }
 
-  const content = createElement(
-    doc,
-    "div",
-    {
-      lineHeight: "1.6",
-      whiteSpace: "pre-wrap",
-      userSelect: "text",
-      cursor: "text",
-    },
-    contentAttrs,
-  );
+  const content =
+    live?.content ??
+    createElement(
+      doc,
+      "div",
+      {
+        lineHeight: "1.6",
+        whiteSpace: "pre-wrap",
+        userSelect: "text",
+        cursor: "text",
+      },
+      contentAttrs,
+    );
 
   // Store raw content for copying
   let rawContent = msg.content;
@@ -1182,6 +1220,19 @@ export function createMessageElement(
         trustedMarkdownOptions,
       );
       ensureStreamingTypingIndicator(content, theme);
+    } else if (live) {
+      content.removeAttribute("data-streaming-content-for");
+      content.querySelector(`[${STREAMING_TYPING_INDICATOR_ATTR}]`)?.remove();
+      for (const child of Array.from(wrapper.children))
+        if (child !== bubble) child.remove();
+      for (const child of Array.from(bubble.children))
+        if (child !== content) child.remove();
+      finishStreamingMarkdown(
+        content,
+        msg.content,
+        msg.id,
+        trustedMarkdownOptions,
+      );
     } else {
       renderMarkdownToElement(
         content,
@@ -1216,7 +1267,8 @@ export function createMessageElement(
       ) {
         activityPanel.style.display = "none";
       }
-      bubble.appendChild(activityPanel);
+      if (live) bubble.insertBefore(activityPanel, content);
+      else bubble.appendChild(activityPanel);
     }
   }
 
@@ -1231,7 +1283,7 @@ export function createMessageElement(
     );
   }
 
-  bubble.appendChild(content);
+  if (!live) bubble.appendChild(content);
 
   if (msg.role === "user" && msg.editedAt) {
     const editedLabel = createElement(
@@ -1276,7 +1328,7 @@ export function createMessageElement(
     }
   }
 
-  wrapper.appendChild(bubble);
+  if (!live) wrapper.appendChild(bubble);
 
   const actions = createMessageActions(
     doc,
@@ -1933,6 +1985,7 @@ function appendPresentationRange(
   onReroll: (() => void | Promise<void>) | undefined,
   onRerollError: ((error: Error) => void) | undefined,
   renderOptions: MessageRenderOptions,
+  live?: LiveReply,
 ): void {
   let previousTimestamp = previousMessageTimestamp;
   for (let index = start; index < end; index++) {
@@ -1960,24 +2013,25 @@ function appendPresentationRange(
         }
       }
     }
-    target.appendChild(
-      createMessageElement(
-        doc,
-        msg,
-        theme,
-        index === lastAssistantIndex,
-        (msg.role === "error" && retryableErrorMessageId === msg.id) ||
-          (!!attachedError && retryableErrorMessageId === attachedError.id),
-        onReroll,
-        onRerollError,
-        {
-          ...renderOptions,
-          activityStartedAt,
-        },
-        attachedError,
-        attachedNotices,
-      ),
+    const finishing = index === presentations.length - 1 ? live : undefined;
+    const element = createMessageElement(
+      doc,
+      msg,
+      theme,
+      index === lastAssistantIndex,
+      (msg.role === "error" && retryableErrorMessageId === msg.id) ||
+        (!!attachedError && retryableErrorMessageId === attachedError.id),
+      onReroll,
+      onRerollError,
+      {
+        ...renderOptions,
+        activityStartedAt,
+      },
+      attachedError,
+      attachedNotices,
+      finishing,
     );
+    if (!finishing) target.appendChild(element);
   }
 }
 
@@ -2448,7 +2502,16 @@ export function renderMessages(
     }
   }
 
-  chatHistory.textContent = "";
+  // Keep the live answer mounted so Gecko retains layout for completed chapters.
+  const presentations = selectChatMessagePresentations(messages);
+  const live = findFinishingReply(
+    chatHistory,
+    presentations[presentations.length - 1]?.message,
+  );
+  if (live) {
+    while (chatHistory.firstChild && chatHistory.firstChild !== live.wrapper)
+      chatHistory.removeChild(chatHistory.firstChild);
+  } else chatHistory.textContent = "";
 
   if (messages.length === 0) {
     const visibleEmptyState = emptyState || createChatEmptyState(doc, theme);
@@ -2461,7 +2524,6 @@ export function renderMessages(
 
   if (emptyState) emptyState.style.display = "none";
 
-  const presentations = selectChatMessagePresentations(messages);
   let lastAssistantIndex = -1;
   for (let index = presentations.length - 1; index >= 0; index--) {
     if (presentations[index].message.role === "assistant") {
@@ -2500,8 +2562,10 @@ export function renderMessages(
     onReroll,
     onRerollError,
     renderOptions,
+    live,
   );
-  chatHistory.appendChild(tailFragment);
+  if (live) chatHistory.insertBefore(tailFragment, live.wrapper);
+  else chatHistory.appendChild(tailFragment);
 
   const restorePreservedScrollAnchor = (): void => {
     if (shouldScrollToBottom || !preservedAnchorId) return;

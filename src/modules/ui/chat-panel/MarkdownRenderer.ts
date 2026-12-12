@@ -535,6 +535,7 @@ function positionEvidencePopover(
   card.style.visibility = "visible";
 }
 
+const pendingCode = Symbol("pending code");
 const renderEvidenceIndex = Symbol("validated evidence");
 const emptyEvidenceIndex = new EvidenceReferenceIndex();
 
@@ -550,6 +551,7 @@ function withRenderEvidence(
 }
 
 export interface MarkdownRenderOptions {
+  [pendingCode]?: MarkdownToken;
   [renderEvidenceIndex]?: EvidenceReferenceIndex;
   /** Enable the trusted app-authored max-iterations settings action. */
   enableAgentMaxPlanningIterationsSettingsLink?: boolean;
@@ -1420,6 +1422,11 @@ function parseMarkdownFragment(
   const prepared = stripEscapedEvidenceReferenceMarkup(
     preprocessMathDelimiters(evidencePrepared),
   );
+  if (stream && normalized.length >= STREAMING_PREFIX_SIZE) {
+    stream.lineMapIntact =
+      normalized === prepared ||
+      normalized.split("\n").length === prepared.split("\n").length;
+  }
   const tail = md.parse(prepared, stream ? { stream } : {});
   return stream?.previous && stream.prefixEnd
     ? stream.previous.tokens.slice(0, stream.prefixEnd).concat(tail)
@@ -2803,13 +2810,21 @@ export function renderMarkdownToElement(
 
 type MarkdownToken = ReturnType<typeof md.parse>[number];
 type RenderedMarkdownBlock = { end: number; node: ChildNode };
+interface StreamingPrefix {
+  checkpointLength: number;
+  offset: number;
+  tokenCount: number;
+}
+
 interface StreamingFragment {
+  prefix?: StreamingPrefix;
   text: string;
   tokens: MarkdownToken[];
   referenceDefinitions?: string;
 }
 
 interface StreamingParseState {
+  lineMapIntact?: boolean;
   previous?: StreamingFragment;
   referenceDefinitions?: string;
   prefixEnd: number;
@@ -2818,6 +2833,7 @@ interface StreamingParseState {
 interface StreamingMarkdownView {
   host: HTMLElement;
   dark?: boolean;
+  pendingCode?: MarkdownToken;
   evidence?: EvidenceReferenceIndex;
   fragments: StreamingFragment[];
   tokens: MarkdownToken[];
@@ -2842,6 +2858,16 @@ function getStreamingProseFragments(
   ) {
     return null;
   }
+  if (options.suppressSourceGroupCards) {
+    const start = content.lastIndexOf("<");
+    if (
+      start >= 0 &&
+      content.length - start >= 3 &&
+      content.length - start < "<source-group".length &&
+      "<source-group".startsWith(content.slice(start).toLowerCase())
+    )
+      content = content.slice(0, start);
+  }
   if (/<source-group\b/i.test(content)) {
     if (!options.suppressSourceGroupCards) return null;
     content = stripSourceGroupMarkup(content);
@@ -2861,6 +2887,106 @@ function getStreamingProseFragments(
   return prose;
 }
 
+// A blank line alone is not a parse boundary inside lists, fences or math.
+// Use the full block parser's line map and keep the last block live. Refresh
+// the checkpoint occasionally so a long answer does not grow an unbounded tail.
+const STREAMING_PREFIX_SIZE = 2048;
+
+function findStreamingPrefix(
+  text: string,
+  tokens: MarkdownToken[],
+): StreamingPrefix | undefined {
+  if (text.length < STREAMING_PREFIX_SIZE || text.includes("\r")) return;
+  let index = tokens.length - 1;
+  while (index > 0 && (tokens[index].level !== 0 || !tokens[index].map))
+    index--;
+  const line = tokens[index]?.map?.[0];
+  if (!index || !line) return;
+  const raw = text.trimStart();
+  let offset = 0;
+  for (let i = 0; i < line; i++) {
+    offset = raw.indexOf("\n", offset) + 1;
+    if (!offset) return;
+  }
+  if (
+    offset < STREAMING_PREFIX_SIZE ||
+    !raw.startsWith("\n\n", offset - 2) ||
+    !/^\S/.test(raw.slice(offset))
+  )
+    return;
+
+  const prefix = raw.slice(0, offset);
+  // Multiline transformations and unresolved delimiters may shift line maps
+  // or consume a future closing delimiter across this boundary.
+  if (
+    prefix.includes("\0") ||
+    prefix.includes("\\[") ||
+    /&lt;evidence-ref|<\/?evidence-ref\b[^>]*$/i.test(prefix)
+  )
+    return;
+  if (
+    prefix.includes("`") &&
+    prefix
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/`[^`]+`/g, " ")
+      .includes("`")
+  )
+    return;
+  if (prefix.includes("$$")) {
+    let displays = 0;
+    for (let i = 0; i < index; i++) {
+      if (tokens[i].type === "math_block") displays++;
+    }
+    if ((prefix.match(/\$\$/g)?.length ?? 0) !== displays * 2) return;
+  }
+  return {
+    offset: text.length - raw.length + offset,
+    tokenCount: index,
+    checkpointLength: text.length,
+  };
+}
+
+function parseStreamingFragment(
+  text: string,
+  options: MarkdownRenderOptions,
+  previous?: StreamingFragment,
+): StreamingFragment {
+  if (previous?.text === text) return previous;
+  const prefix = previous?.prefix;
+  if (
+    previous &&
+    prefix &&
+    text.length - prefix.checkpointLength < STREAMING_PREFIX_SIZE &&
+    text.startsWith(previous.text)
+  ) {
+    const tail = text.slice(prefix.offset);
+    // A definition anywhere in the tail can change links in earlier chapters.
+    const tailState: StreamingParseState = { prefixEnd: 0 };
+    const parsedTail = parseMarkdownFragment(tail, options, tailState);
+    if (!tailState.referenceDefinitions) {
+      return {
+        text,
+        prefix,
+        tokens: previous.tokens.slice(0, prefix.tokenCount).concat(parsedTail),
+      };
+    }
+  }
+  const stream: StreamingParseState = {
+    previous: previous?.prefix ? undefined : previous,
+    prefixEnd: 0,
+  };
+  const tokens = parseMarkdownFragment(text, options, stream);
+  return {
+    text,
+    tokens,
+    referenceDefinitions: stream.referenceDefinitions,
+    prefix:
+      stream.lineMapIntact && !stream.referenceDefinitions
+        ? findStreamingPrefix(text, tokens)
+        : undefined,
+  };
+}
+
 function sameBlockToken(left: MarkdownToken, right: MarkdownToken): boolean {
   return (
     left.type === right.type &&
@@ -2876,7 +3002,7 @@ function sameBlockToken(left: MarkdownToken, right: MarkdownToken): boolean {
   );
 }
 
-// Block parsing still sees the entire document. Only complete, unchanged blocks
+// On full parses and checkpoint refreshes, complete unchanged blocks
 // skip the inline, linkify and typography passes. Link definitions are global.
 md.core.ruler.after("block", "reuse_streaming_blocks", (state) => {
   const stream: StreamingParseState | undefined = state.env.stream;
@@ -2891,7 +3017,11 @@ md.core.ruler.after("block", "reuse_streaming_blocks", (state) => {
   const limit = Math.min(previous.tokens.length, state.tokens.length);
   for (let index = 0; index < limit; index++) {
     const token = state.tokens[index];
-    if (!sameBlockToken(previous.tokens[index], token)) break;
+    if (
+      previous.tokens[index].map?.[0] !== token.map?.[0] ||
+      !sameBlockToken(previous.tokens[index], token)
+    )
+      break;
     if (token.level === 0 && token.nesting !== 1) stream.prefixEnd = index + 1;
   }
   if (stream.prefixEnd) state.tokens = state.tokens.slice(stream.prefixEnd);
@@ -2951,15 +3081,97 @@ function appendParagraphTail(
   return true;
 }
 
+// Reuse only complete direct children. A changed header, list style or
+// earlier reference definition must still invalidate the affected rows.
+function patchStreamingRows(
+  node: ChildNode,
+  previous: MarkdownToken[],
+  next: MarkdownToken[],
+  start: number,
+  oldEnd: number,
+  end: number,
+  options: MarkdownRenderOptions,
+): boolean {
+  const kind = next[start].type;
+  const table = kind === "table_open";
+  if (!table && kind !== "bullet_list_open" && kind !== "ordered_list_open")
+    return false;
+  if (previous[start].type !== kind) return false;
+  const parent = table
+    ? (node as HTMLElement).querySelector("tbody")
+    : (node as HTMLElement);
+  if (!parent) return false;
+  const rowType = table ? "tr_close" : "list_item_close";
+  const level = table ? 2 : 1;
+  const stop = end - level;
+  let cursor = start;
+  let retained = 0;
+  let inBody = !table;
+  for (let i = start; i < Math.min(oldEnd - level, stop); i++) {
+    const token = next[i];
+    if (!sameMarkdownToken(previous[i], token)) break;
+    if (token.type === "tbody_open") inBody = true;
+    if (inBody && token.type === rowType && token.level === level) {
+      cursor = i + 1;
+      retained++;
+    }
+  }
+  if (!retained || parent.children.length < retained) return false;
+  while (parent.children.length > retained) parent.lastElementChild!.remove();
+  appendMarkdownTokens(
+    parent.ownerDocument,
+    parent,
+    next.slice(cursor, stop),
+    options,
+  );
+  return true;
+}
+
+export function finishStreamingMarkdown(
+  element: HTMLElement,
+  content: string,
+  messageId: string,
+  options: MarkdownRenderOptions = {},
+): void {
+  const view = streamingMarkdownViews.get(element);
+  if (!view || view.host.parentNode !== element) {
+    renderMarkdownToElement(element, content, messageId, options);
+    return;
+  }
+  options = withRenderEvidence(options);
+  // Reconcile the final delta before attaching actions to validated references.
+  renderStreamingMarkdownToElement(element, content, messageId, options, true);
+  streamingMarkdownViews.delete(element);
+  if (view.evidence && options.evidenceAction) {
+    view.host
+      .querySelectorAll<HTMLElement>("span[data-evidence-ref]")
+      .forEach((citation) => {
+        const wrapper = citation.parentElement!;
+        const replacement = element.ownerDocument.createElementNS(
+          HTML_NS,
+          "div",
+        ) as HTMLElement;
+        appendEvidenceReference(
+          element.ownerDocument,
+          replacement,
+          [citation.getAttribute("data-evidence-ref")!],
+          options,
+        );
+        if (replacement.firstChild) wrapper.replaceWith(replacement.firstChild);
+        else wrapper.remove();
+      });
+  }
+}
+
 /**
- * Keep the unchanged prefix mounted. Parse the full snapshot first because a
- * later line can change the meaning of an earlier list, heading, or link.
+ * Keep unchanged blocks mounted while reconciling the live Markdown tail.
  */
 export function renderStreamingMarkdownToElement(
   element: HTMLElement,
   content: string,
   messageId?: string,
   options: MarkdownRenderOptions = {},
+  finishing = false,
 ): void {
   const doc = element.ownerDocument;
   if (!doc) return;
@@ -2973,12 +3185,16 @@ export function renderStreamingMarkdownToElement(
   }
   const { host } = view;
   options = withRenderEvidence(options);
-  const prose = getStreamingProseFragments(content, options);
+  const prose = getStreamingProseFragments(
+    content,
+    finishing ? { ...options, evidenceAction: undefined } : options,
+  );
   if (prose === null) {
     view.fragments = [];
     view.tokens = [];
     view.blocks = [];
     view.evidence = undefined;
+    view.pendingCode = undefined;
     renderMarkdownToElement(host, content, messageId, options);
     return;
   }
@@ -2997,10 +3213,7 @@ export function renderStreamingMarkdownToElement(
   // Each tool boundary is also a Markdown parse boundary in the final answer.
   const fragments = prose.map((text, index) => {
     const previous = sameEvidence ? view.fragments[index] : undefined;
-    if (previous?.text === text) return previous;
-    const stream: StreamingParseState = { previous, prefixEnd: 0 };
-    const tokens = parseMarkdownFragment(text, options, stream);
-    return { text, tokens, referenceDefinitions: stream.referenceDefinitions };
+    return parseStreamingFragment(text, options, previous);
   });
   view.fragments = fragments;
   const tokens =
@@ -3008,6 +3221,16 @@ export function renderStreamingMarkdownToElement(
       ? fragments[0].tokens
       : fragments.flatMap((fragment) => fragment.tokens);
 
+  // Auto-detection tries every language. Run it once when the code block
+  // leaves the live tail or when the turn finishes.
+  const last = tokens[tokens.length - 1];
+  const deferred =
+    !finishing &&
+    (last?.type === "fence" || last?.type === "code_block") &&
+    !hljs.getLanguage(last.info.trim())
+      ? last
+      : undefined;
+  if (deferred) options = { ...options, [pendingCode]: deferred };
   const dark = isDarkMode();
   const blockEnds: number[] = [];
   let depth = 0;
@@ -3025,20 +3248,32 @@ export function renderStreamingMarkdownToElement(
     host.childNodes.length === view.blocks.length
   ) {
     for (const block of view.blocks) {
-      if (blockEnds[keep] !== block.end || host.childNodes[keep] !== block.node)
-        break;
+      const end = blockEnds[keep];
+      if (!end || host.childNodes[keep] !== block.node) break;
       let index = start;
       while (
-        index < block.end &&
+        index < Math.min(end, block.end) &&
+        (view.tokens[index] === view.pendingCode) ===
+          (tokens[index] === deferred) &&
         sameMarkdownToken(view.tokens[index], tokens[index])
       )
         index++;
-      if (index < block.end) {
+      if (index < block.end || end !== block.end) {
         if (
-          block.end === start + 3 &&
-          appendParagraphTail(block.node, view.tokens, tokens, start)
+          (block.end === start + 3 &&
+            end === block.end &&
+            appendParagraphTail(block.node, view.tokens, tokens, start)) ||
+          patchStreamingRows(
+            block.node,
+            view.tokens,
+            tokens,
+            start,
+            block.end,
+            end,
+            options,
+          )
         ) {
-          start = block.end;
+          start = end;
           keep++;
         }
         break;
@@ -3056,6 +3291,7 @@ export function renderStreamingMarkdownToElement(
   bindMathEquationReferences(host, unchangedBlocks);
   view.dark = dark;
   view.tokens = tokens;
+  view.pendingCode = deferred;
   // Some ignored tokens produce no node. Rebuild those snapshots without
   // inferring a token-to-node mapping.
   view.blocks =
@@ -3782,23 +4018,25 @@ export function buildDOMFromTokens(
         pre.style.lineHeight = "1.45";
         pre.style.margin = "8px 0";
 
-        // Try to highlight with language detection
-        try {
-          let highlighted: string;
-          if (lang && hljs.getLanguage(lang)) {
-            highlighted = hljs.highlight(token.content, {
-              language: lang,
-            }).value;
-          } else {
-            highlighted = hljs.highlightAuto(token.content).value;
-          }
-          // Safely convert highlight.js HTML to DOM elements
-          renderHighlightedCode(doc, code, highlighted, dark);
-        } catch {
-          // Fallback to plain text if highlighting fails
+        if (token === options[pendingCode]) {
           code.textContent = token.content;
+        } else {
+          try {
+            let highlighted: string;
+            if (lang && hljs.getLanguage(lang)) {
+              highlighted = hljs.highlight(token.content, {
+                language: lang,
+              }).value;
+            } else {
+              highlighted = hljs.highlightAuto(token.content).value;
+            }
+            // Safely convert highlight.js HTML to DOM elements
+            renderHighlightedCode(doc, code, highlighted, dark);
+          } catch {
+            // Fallback to plain text if highlighting fails
+            code.textContent = token.content;
+          }
         }
-
         pre.appendChild(code);
         parent.appendChild(pre);
         break;

@@ -34,7 +34,10 @@ import {
 const ACTIVITY_MAX_HEIGHT_PX = 180;
 const ACTIVITY_STARTED_AT_ATTR = "data-agent-activity-started-at";
 const ACTIVITY_ENDED_AT_ATTR = "data-agent-activity-ended-at";
-const ACTIVITY_TURN_USAGE_ATTR = "data-agent-turn-usage";
+const activityUpdates = new WeakMap<
+  HTMLElement,
+  (reasoning: string, content: string, usage?: ChatMessageTurnUsage) => void
+>();
 const AGENT_ACTIVITY_THINKING_LABEL = "Thinking...";
 const MAX_REASONING_LINES_WHILE_WORKING = 12;
 const REASONING_MARKDOWN_RENDER_INTERVAL_MS = 80;
@@ -199,38 +202,11 @@ function removeToolActivityRows(list: HTMLElement): void {
     .forEach((node) => node.remove());
 }
 
-function parseTurnUsageAttribute(
-  raw: string | null,
-): ChatMessageTurnUsage | undefined {
-  if (!raw) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(raw) as ChatMessageTurnUsage;
-  } catch {
-    return undefined;
-  }
-}
-
 function getReasoningTokenCount(turnUsage?: ChatMessageTurnUsage): number {
   const count = turnUsage?.reasoningTokens;
   return typeof count === "number" && Number.isFinite(count) && count > 0
     ? Math.round(count)
     : 0;
-}
-
-function setTurnUsageAttribute(
-  panel: HTMLElement,
-  turnUsage?: ChatMessageTurnUsage,
-): void {
-  if (
-    turnUsage &&
-    (getTurnTokenTotal(turnUsage) || getReasoningTokenCount(turnUsage) > 0)
-  ) {
-    panel.setAttribute(ACTIVITY_TURN_USAGE_ATTR, JSON.stringify(turnUsage));
-    return;
-  }
-  panel.removeAttribute(ACTIVITY_TURN_USAGE_ATTR);
 }
 
 function createElement(
@@ -366,15 +342,38 @@ export function createLiveTurnTokenTracker(): (
   let estimateAtReport = 0;
   let displayedTotal = 0;
   let previousContent = "";
+  let insideTool = false;
+  let partialTag = false;
   let visibleContent = "";
 
   return (turnUsage, reasoning, content) => {
     if (content !== previousContent) {
       // Tool-result cards are app-authored, not newly generated answer tokens.
-      visibleContent = content.replace(
-        /<tool-call\b[\s\S]*?(?:<\/tool-call>|$)/gi,
-        "",
-      );
+      const delta = content.startsWith(previousContent)
+        ? content.slice(previousContent.length)
+        : null;
+      if (
+        delta !== null &&
+        !insideTool &&
+        !delta.includes("<") &&
+        !partialTag
+      ) {
+        visibleContent += delta;
+      } else {
+        insideTool = false;
+        visibleContent = content.replace(
+          /<tool-call\b[\s\S]*?(?:<\/tool-call>|$)/gi,
+          (tag) => {
+            insideTool = !/<\/tool-call>$/i.test(tag);
+            return "";
+          },
+        );
+      }
+      const suffix = content.slice(-"<tool-call".length);
+      const marker = suffix.lastIndexOf("<");
+      partialTag =
+        marker >= 0 &&
+        "<tool-call".startsWith(suffix.slice(marker).toLowerCase());
       previousContent = content;
     }
     const estimatedTotal =
@@ -1098,16 +1097,13 @@ export function createAgentActivityPanel(
   let lastWorkingRows:
     | { reasoning: string; toolPrefix: string; hideTools: boolean }
     | undefined;
-  const updateSummary = () => {
+  const updateSummary = (
+    reasoning: string,
+    content: string,
+    turnUsage?: ChatMessageTurnUsage,
+  ) => {
     const isWorkingNow =
       container.getAttribute("data-agent-working") === "true";
-    const reasoning =
-      container.getAttribute("data-agent-reasoning") ?? options.reasoning;
-    const content =
-      container.getAttribute("data-agent-content") ?? options.content;
-    const turnUsage = parseTurnUsageAttribute(
-      container.getAttribute(ACTIVITY_TURN_USAGE_ATTR),
-    );
     syncActivityHeaderTokens(
       container,
       isWorkingNow,
@@ -1173,10 +1169,6 @@ export function createAgentActivityPanel(
     syncViewportScroll(viewport, list, isWorkingNow);
   };
 
-  container.setAttribute("data-agent-reasoning", options.reasoning);
-  container.setAttribute("data-agent-content", options.content);
-  setTurnUsageAttribute(container, options.turnUsage);
-
   summaryButton.addEventListener("click", () => {
     if (!hasActivityItems) {
       return;
@@ -1222,11 +1214,8 @@ export function createAgentActivityPanel(
     "data-agent-working",
     options.isWorking ? "true" : "false",
   );
-  (
-    container as HTMLElement & { __updateAgentActivity?: () => void }
-  ).__updateAgentActivity = updateSummary;
-  updateSummary();
-
+  activityUpdates.set(container, updateSummary);
+  updateSummary(options.reasoning, options.content, options.turnUsage);
   return container;
 }
 
@@ -1241,14 +1230,12 @@ export function updateAgentActivityPanel(
 ): void {
   const activityPanel = container.querySelector(
     getAgentActivityContainerSelector(messageId),
-  ) as (HTMLElement & { __updateAgentActivity?: () => void }) | null;
+  ) as HTMLElement | null;
 
   if (!activityPanel) {
     return;
   }
 
-  activityPanel.setAttribute("data-agent-reasoning", reasoning);
-  activityPanel.setAttribute("data-agent-content", content);
   activityPanel.setAttribute(
     "data-agent-working",
     isWorking ? "true" : "false",
@@ -1264,7 +1251,6 @@ export function updateAgentActivityPanel(
     HIDE_TOOL_ACTIVITY_ATTR,
     hideToolActivityRows ? "true" : "false",
   );
-  setTurnUsageAttribute(activityPanel, turnUsage);
   activityPanel.classList.toggle(
     "paperchat-agent-activity--working",
     isWorking,
@@ -1307,7 +1293,7 @@ export function updateAgentActivityPanel(
     }
   }
 
-  activityPanel.__updateAgentActivity?.();
+  activityUpdates.get(activityPanel)?.(reasoning, content, turnUsage);
 }
 
 export function finalizeAgentActivityPanel(
@@ -1319,16 +1305,13 @@ export function finalizeAgentActivityPanel(
 ): void {
   const activityPanel = container.querySelector(
     getAgentActivityContainerSelector(messageId),
-  ) as HTMLElement & { __updateAgentActivity?: () => void };
+  ) as HTMLElement | null;
   if (!activityPanel) {
     return;
   }
 
-  activityPanel.setAttribute("data-agent-reasoning", reasoning);
-  activityPanel.setAttribute("data-agent-content", content);
   activityPanel.setAttribute("data-agent-working", "false");
   activityPanel.setAttribute(ACTIVITY_ENDED_AT_ATTR, String(Date.now()));
-  setTurnUsageAttribute(activityPanel, turnUsage);
   activityPanel.classList.remove("paperchat-agent-activity--working");
   activityPanel.classList.add("paperchat-agent-activity--complete");
 
@@ -1355,7 +1338,7 @@ export function finalizeAgentActivityPanel(
   if (workingLabel) workingLabel.style.display = "none";
   if (summaryButton) summaryButton.style.display = "inline-flex";
 
-  activityPanel.__updateAgentActivity?.();
+  activityUpdates.get(activityPanel)?.(reasoning, content, turnUsage);
 
   if (disclosure && viewport) {
     setDisclosureOpen(disclosure, viewport, false, false, hasContent);

@@ -539,11 +539,13 @@ function startPipeLineReader(
       while (true) {
         const chunk = await pipe.readString();
         if (!chunk) break;
+        const scanStart = buffer.length;
         buffer += chunk;
-        let newlineIndex = buffer.indexOf("\n");
+        let offset = 0;
+        let newlineIndex = buffer.indexOf("\n", scanStart);
         while (newlineIndex !== -1) {
-          const line = buffer.slice(0, newlineIndex).replace(/\r$/, "");
-          buffer = buffer.slice(newlineIndex + 1);
+          const line = buffer.slice(offset, newlineIndex).replace(/\r$/, "");
+          offset = newlineIndex + 1;
           for (const listener of listeners) {
             try {
               listener(line);
@@ -551,8 +553,9 @@ function startPipeLineReader(
               // Listener errors must not stall stdout draining.
             }
           }
-          newlineIndex = buffer.indexOf("\n");
+          newlineIndex = buffer.indexOf("\n", offset);
         }
+        if (offset) buffer = buffer.slice(offset);
       }
       if (buffer.length > 0) {
         const trailing = buffer.replace(/\r$/, "");

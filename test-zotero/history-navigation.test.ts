@@ -1,3 +1,4 @@
+import { createPdfPassageEvidenceRecord } from "../src/modules/chat/evidence";
 import { assert } from "chai";
 import { config } from "../package.json";
 import type { ChatMessage } from "../src/types/chat";
@@ -103,6 +104,63 @@ describe("target-first history navigation in Zotero", function () {
   afterEach(function () {
     cancelPendingHistoryRender(history);
     host.remove();
+  });
+
+  it("finishes the mounted answer with late text, interactive citations and code highlighting", function () {
+    const evidence = createPdfPassageEvidenceRecord({
+      itemKey: "ABCD1234",
+      page: 1,
+      quote: "Verified result",
+      toolCallId: "read",
+      resultIndex: 1,
+    })!;
+    const reply: ChatMessage = {
+      id: "live",
+      role: "assistant",
+      timestamp: Date.now(),
+      streamingState: "in_progress",
+      evidence: [evidence],
+      content:
+        '见式 (1)。<evidence-ref ids="' +
+        evidence.id +
+        '"/>\n\n$$x=1 \\tag{1}$$\n\n```\ndef compare(x):\n    return x',
+    };
+    const paint = () =>
+      renderMessages(
+        history,
+        null,
+        [reply, { ...reply, id: "api-only", apiOnly: true }],
+        lightTheme,
+        undefined,
+        undefined,
+        undefined,
+        {
+          markdown: {
+            evidenceAction: {
+              citationTitle: "View",
+              viewSourceLabel: "Source",
+              onClick: () => {},
+            },
+          },
+        },
+      );
+    paint();
+    const math = history.querySelector("math");
+    assert.exists(math);
+    assert.isNull(history.querySelector("pre code span"));
+    reply.content += "\n```\n\n最后一个片段。";
+    reply.streamingState = undefined;
+    paint();
+    assert.strictEqual(history.querySelector("math"), math);
+    assert.exists(history.querySelector("button[data-evidence-ref]"));
+    assert.exists(history.querySelector("pre code span"));
+    assert.exists(history.querySelector("[data-equation-reference]"));
+    assert.isNull(
+      history.querySelector(
+        "[data-streaming-content-for], [data-streaming-typing-indicator]",
+      ),
+    );
+    assert.include(history.textContent, "最后一个片段。");
   });
 
   it("paints the chosen message first and keeps real MathML while loading only neighbours", async function () {

@@ -1441,10 +1441,7 @@ export class AgentRuntime {
           },
           onToolCallDelta: (index, argumentsDelta) => {
             const tc = pendingToolCalls.get(index);
-            if (tc) {
-              tc.arguments += argumentsDelta;
-              updateAssistantStreamingContent();
-            }
+            if (tc) tc.arguments += argumentsDelta;
           },
           onHostedWebSearchStatus: ({
             index,

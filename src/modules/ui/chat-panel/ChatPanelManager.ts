@@ -58,6 +58,7 @@ import {
 } from "./ChatPanelTheme";
 import { createChatContainer } from "./ChatPanelBuilder";
 import { unmonitorChatPanelRoot } from "./chatUIFontScale";
+import { scheduleChatFrame } from "./scheduleChatFrame";
 import { getStreamingRenderInterval } from "./streamingRenderInterval";
 import { clearContextWindowUsageRefresh } from "./ContextWindowIndicator";
 import {
@@ -174,6 +175,9 @@ const approvalPanelTransitions = new WeakMap<
 type StreamingTextRenderState = {
   messageId: string;
   pendingContent?: string;
+  streamingEl?: HTMLElement;
+  history?: HTMLElement;
+  cancelFrame?: () => void;
   lastRenderedContent: string;
   lastRenderedEvidence?: ChatMessage["evidence"];
   lastPresentationArtifactSignature: string;
@@ -218,6 +222,7 @@ function cancelPendingStreamingTextRender(container: HTMLElement): void {
   if (state && state.timeoutId !== null) {
     clearTimeout(state.timeoutId);
   }
+  state?.cancelFrame?.();
   streamingTextRenderStates.delete(container);
 }
 
@@ -249,9 +254,13 @@ function renderStreamingTextNow(
     activeMessage.evidence !== state.lastRenderedEvidence ||
     signature !== state.lastPresentationArtifactSignature
   ) {
-    const streamingEl = container.querySelector(
-      getStreamingContentSelector(messageId),
-    ) as HTMLElement | null;
+    if (!state.streamingEl || !container.contains(state.streamingEl)) {
+      state.streamingEl =
+        container.querySelector<HTMLElement>(
+          getStreamingContentSelector(messageId),
+        ) ?? undefined;
+    }
+    const streamingEl = state.streamingEl;
     if (!streamingEl) return false;
 
     renderStreamingMarkdownToElement(streamingEl, content, messageId, {
@@ -281,9 +290,11 @@ function renderStreamingTextNow(
   );
   refreshContextWindowUsageForContainer(container);
   if (contentChanged) {
-    const chatHistory = container.querySelector(
-      "#chat-history",
-    ) as HTMLElement | null;
+    if (!state.history || !container.contains(state.history)) {
+      state.history =
+        container.querySelector<HTMLElement>("#chat-history") ?? undefined;
+    }
+    const chatHistory = state.history;
     if (chatHistory && shouldAutoScrollChatHistory(chatHistory)) {
       scrollChatHistoryToBottom(chatHistory);
     } else if (chatHistory) {
@@ -318,11 +329,12 @@ function scheduleStreamingTextRender(
   // Do not hold the first answer behind a pending tool or reasoning paint.
   const paintNow = immediate || (Boolean(content) && !state.pendingContent);
   if (content !== undefined) state.pendingContent = content;
-  if (state.timeoutId !== null && !paintNow) return;
+  if ((state.timeoutId !== null || state.cancelFrame) && !paintNow) return;
 
   const render = () => {
     if (streamingTextRenderStates.get(container) !== state) return;
     state.timeoutId = null;
+    state.cancelFrame = undefined;
     const started = Date.now();
     if (!renderStreamingTextNow(container, manager, state, markdownOptions)) {
       streamingTextRenderStates.delete(container);
@@ -334,12 +346,23 @@ function scheduleStreamingTextRender(
 
   const interval = getStreamingRenderInterval(state.lastRenderDurationMs);
   const delay = interval - (Date.now() - state.lastRenderAt);
-  if (paintNow || delay <= 0) {
+  if (paintNow || !state.lastRenderAt) {
     if (state.timeoutId !== null) clearTimeout(state.timeoutId);
+    state.cancelFrame?.();
     render();
-  } else {
-    state.timeoutId = setTimeout(render, delay);
+    return;
   }
+  const requestPaint = () => {
+    state.timeoutId = null;
+    if (container.ownerDocument.hidden) render();
+    else
+      state.cancelFrame = scheduleChatFrame(
+        container.ownerDocument.defaultView,
+        render,
+      );
+  };
+  if (delay > 0) state.timeoutId = setTimeout(requestPaint, delay);
+  else requestPaint();
 }
 
 interface ChatMarkdownActionContext {

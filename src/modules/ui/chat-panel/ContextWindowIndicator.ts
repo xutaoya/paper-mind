@@ -10,7 +10,15 @@ export { formatCompactTokenCount };
 
 const RING_RADIUS = 7;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-const refreshTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+const refreshTimers = new WeakMap<
+  HTMLElement,
+  {
+    id: ReturnType<typeof setTimeout>;
+    session: ChatSession | null;
+    theme: ThemeColors;
+    streaming: boolean;
+  }
+>();
 
 export function getContextRingTrackColor(theme: ThemeColors): string {
   return theme.borderColor;
@@ -143,23 +151,32 @@ export function scheduleContextWindowUsageRefresh(
   session: ChatSession | null,
   delayMs = 120,
 ): void {
+  const streaming =
+    session?.messages[session.messages.length - 1]?.streamingState ===
+    "in_progress";
   const existing = refreshTimers.get(container);
-  if (existing) {
-    clearTimeout(existing);
-  }
-  refreshTimers.set(
-    container,
-    setTimeout(() => {
+  if (
+    streaming &&
+    existing?.streaming &&
+    existing.session === session &&
+    existing.theme === theme
+  )
+    return;
+  clearContextWindowUsageRefresh(container);
+  const id = setTimeout(
+    () => {
       refreshTimers.delete(container);
       updateContextWindowUsageDisplay(container, theme, session);
-    }, delayMs),
+    },
+    streaming ? Math.max(500, delayMs) : delayMs,
   );
+  refreshTimers.set(container, { id, session, theme, streaming });
 }
 
 export function clearContextWindowUsageRefresh(container: HTMLElement): void {
   const existing = refreshTimers.get(container);
   if (existing) {
-    clearTimeout(existing);
+    clearTimeout(existing.id);
     refreshTimers.delete(container);
   }
 }

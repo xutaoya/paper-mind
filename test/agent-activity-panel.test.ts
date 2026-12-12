@@ -231,6 +231,24 @@ describe("agent activity panel", function () {
     assert.equal(track(undefined, "abcd", `efgh${card}ijkl`), 3);
   });
 
+  it("handles split tool markers, corrections and resumed prose", function () {
+    const track = createLiveTurnTokenTracker();
+    const prefix = "abcd<tool-ca";
+    track(undefined, "", prefix);
+    const open = prefix + 'll status="calling">';
+    track(undefined, "", open);
+    track(undefined, "", open + "x".repeat(5000));
+    assert.equal(
+      track(
+        undefined,
+        "",
+        open + "x".repeat(5000) + "</tool-call>" + "y".repeat(40),
+      ),
+      11,
+    );
+    assert.equal(track(undefined, "", "z".repeat(64)), 16);
+  });
+
   it("does not freeze at rounded large-number display boundaries", function () {
     const track = createLiveTurnTokenTracker();
     for (const base of [10_000, 100_000, 1_000_000]) {

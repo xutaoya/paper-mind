@@ -178,6 +178,84 @@ describe("floating composer styles in Zotero", function () {
     assert.isNull(host.querySelector('[data-equation-reference="2"]'));
   });
 
+  it("keeps long stream checkpoints equivalent to cold renders across markup boundaries", function () {
+    const el = () =>
+      win.document.createElementNS(
+        "http://www.w3.org/1999/xhtml",
+        "div",
+      ) as HTMLElement;
+    const host = el();
+    const options = { suppressSourceGroupCards: true };
+    const prefix =
+      "## 引言\n\n见 [结果][ref]。\n\n" +
+      "背景说明。".repeat(480) +
+      "\n\n$$x=1 \\tag{1}$$\n\n";
+    let text = prefix + "末段";
+    const paint = () => {
+      const full = el();
+      renderStreamingMarkdownToElement(host, text, "turn", options);
+      renderMarkdownToElement(full, text, "turn", options);
+      assert.equal(host.firstElementChild!.innerHTML, full.innerHTML);
+    };
+    paint();
+    for (const delta of [
+      " **结果",
+      "** $x$",
+      "\n\n- 说明",
+      "\n- 补充",
+      "\n\n新的章节。".repeat(350),
+      "\n\n结尾",
+      "追加",
+      "\n\n[ref]: https://example.com",
+    ]) {
+      text += delta;
+      paint();
+    }
+    assert.exists(host.querySelector("a"));
+    text =
+      prefix +
+      '正文\n\n<source-group label="A" type="paper">一</source-group>\n\n更多正文';
+    paint();
+    const math = host.querySelector("math");
+    const lead = host.textContent;
+    renderStreamingMarkdownToElement(host, text + "\n\n<sour", "turn", options);
+    assert.equal(host.textContent, lead);
+    text += '\n\n<source-group label="B" type="paper">未完成';
+    paint();
+    assert.strictEqual(host.querySelector("math"), math);
+    text = prefix + "$$\na+b\n\n第二行";
+    paint();
+    text += "\n$$";
+    paint();
+  });
+
+  it("retains unchanged list items and table rows during appends and corrections", function () {
+    const doc = win.document;
+    const el = () =>
+      doc.createElementNS("http://www.w3.org/1999/xhtml", "div") as HTMLElement;
+    for (const [prefix, row, selector] of [
+      ["| A | B |\n| --- | --- |\n", "| $x$ | 1 |", "tbody tr"],
+      ["", "- $x$ 1", "li"],
+      ["", "1. $x$ 1", "li"],
+    ]) {
+      const host = el();
+      const paint = (text: string) => {
+        renderStreamingMarkdownToElement(host, text);
+        const full = el();
+        renderMarkdownToElement(full, text);
+        assert.equal(host.firstElementChild!.innerHTML, full.innerHTML);
+      };
+      const start = prefix + row;
+      paint(start);
+      const first = host.querySelector(selector);
+      assert.exists(first);
+      paint(start + "\n" + row);
+      paint(start + "\n" + row.replace("1", "2"));
+      paint(start);
+      assert.strictEqual(host.querySelector(selector), first);
+    }
+  });
+
   it("keeps long MathML above a thin scrollbar in floating and sidebar modes", function () {
     const main = Zotero.getMainWindow();
     const sidebar = createChatContainer(main.document, lightTheme);

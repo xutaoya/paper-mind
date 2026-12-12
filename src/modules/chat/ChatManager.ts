@@ -2691,6 +2691,20 @@ export class ChatManager {
       flushStreaming();
     };
 
+    // A panel closing during the last paint must not interrupt persistence.
+    const showFinalReply = () => {
+      if (
+        !this.isSessionTracked(sendingSession, sessionRunId) ||
+        !this.isSessionActive(sendingSession)
+      )
+        return;
+      try {
+        this.onMessageUpdate?.(sendingSession.messages);
+      } catch (error) {
+        ztoolkit.log("[ChatManager] Final reply render failed:", error);
+      }
+    };
+
     let titleUpdatedByAcp = false;
     const permissionManager = getToolPermissionManager();
     const contextUsedBeforeTurn =
@@ -2921,6 +2935,7 @@ export class ChatManager {
       );
       finalizePlan("completed");
       recordAntigravityTurnStats(promptResult.usage);
+      showFinalReply();
 
       await this.sessionStorage.updateMessageContent(
         sendingSession.id,
@@ -2935,7 +2950,6 @@ export class ChatManager {
       }
 
       if (this.isSessionActive(sendingSession)) {
-        this.onMessageUpdate?.(sendingSession.messages);
         this.onMessageComplete?.();
       }
       trackChatCompleted(true);
@@ -2946,6 +2960,7 @@ export class ChatManager {
         assistantMessage.streamingState = "interrupted";
         finalizePlan("cancelled");
         recordAntigravityTurnStats(null);
+        showFinalReply();
         await this.sessionStorage.updateMessageContent(
           sendingSession.id,
           assistantMessage.id,
@@ -2954,7 +2969,6 @@ export class ChatManager {
           { streamingState: "interrupted" },
         );
         if (this.isSessionActive(sendingSession)) {
-          this.onMessageUpdate?.(sendingSession.messages);
           this.onMessageComplete?.();
         }
         trackChatCompleted(false);

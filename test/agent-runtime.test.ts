@@ -527,6 +527,7 @@ describe("agent runtime plan semantics", function () {
     const receivedToolNames: string[][] = [];
     const executedToolNames: string[] = [];
     let providerCalls = 0;
+    let draftRenders = 0;
     const runtime = new AgentRuntime(
       {
         updateMessageContent: async () => undefined,
@@ -536,7 +537,10 @@ describe("agent runtime plan semantics", function () {
       {
         isSessionActive: () => false,
         isSessionTracked: () => true,
-        formatToolCallCard: () => "",
+        formatToolCallCard: () => {
+          draftRenders++;
+          return "";
+        },
         generateId: (() => {
           let id = 0;
           return () => `stream-search-scope-${++id}`;
@@ -600,10 +604,12 @@ describe("agent runtime plan semantics", function () {
                 id: toolCall.id,
                 name: toolCall.function.name,
               });
-              callbacks.onToolCallDelta(0, toolCall.function.arguments);
+              const beforeArguments = draftRenders;
+              for (const character of toolCall.function.arguments)
+                callbacks.onToolCallDelta(0, character);
+              assert.equal(draftRenders, beforeArguments);
               callbacks.onComplete({
                 content: "",
-                toolCalls: [toolCall],
                 stopReason: "tool_calls",
               });
               return;
