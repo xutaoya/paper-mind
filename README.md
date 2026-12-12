@@ -26,10 +26,9 @@
 
   <br />
 
-  <a href="doc/papermind-demo.mp4">
-    <img src="doc/papermind-cover.jpg" alt="观看 PaperMind 在 Zotero 中的 40 秒实机演示" width="860" />
-  </a>
-  <p><a href="doc/papermind-demo.mp4"><strong>▶ 观看 40 秒实机演示</strong></a> · 1080p · 6 章节完整导览</p>
+<video src="https://github.com/user-attachments/assets/5dc631f9-df61-400c-b1d0-317ee9c766eb" controls></video>
+
+  <p><strong>▶ 40 秒实机演示</strong> · 1080p · 6 章节完整导览（点击播放，可开启声音）</p>
 </div>
 
 ---
