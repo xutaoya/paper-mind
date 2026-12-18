@@ -23,6 +23,10 @@ import { createUiChevron } from "./UiChevron";
 import { sanitizeMessagePreview } from "./HistoryDropdown";
 import { setupChatHistorySelectionQuote } from "./ChatHistorySelectionQuote";
 import { bindWindowPinButton, createWindowPinIcon } from "./FloatingWindowPin";
+import {
+  extractVisibleMarkdownText,
+  populateOutlineItemContent,
+} from "./ReaderOutlineContent";
 
 const READER_WINDOW_NAME = "paperchat-bookmark-reader";
 const READER_HOST_ID = "bookmark-reader-root";
@@ -174,7 +178,7 @@ function collectReaderHeadings(
   markdownRoot.querySelectorAll(READER_HEADING_SELECTOR).forEach((node) => {
     const element = node as HTMLElement;
     const level = Number(element.tagName.slice(1));
-    const text = element.textContent?.trim() || "";
+    const text = extractVisibleMarkdownText(element);
     if (!text) {
       return;
     }
@@ -300,13 +304,14 @@ function setupReaderOutline(
         type: "button",
         class: "paperchat-reader-outline-item",
         title: heading.text,
+        "aria-label": heading.text,
       },
     );
     item.style.setProperty(
       "--reader-outline-indent",
       `${(heading.level - firstLevel) * 9}px`,
     );
-    item.textContent = heading.text;
+    populateOutlineItemContent(doc, item as HTMLElement, heading.element);
     item.addEventListener("click", () => {
       scrollReaderToHeading(scrollContainer, heading);
       setActive(index);
@@ -416,10 +421,10 @@ function getReaderPaperTitle(bookmark: BookmarkRecord): string {
 
 function getReaderAnswerTitle(host: HTMLElement): string {
   const answer = host.querySelector(".paperchat-reader-markdown");
-  const heading = answer
-    ?.querySelector(READER_HEADING_SELECTOR)
-    ?.textContent?.trim();
-  const paragraph = answer?.querySelector("p")?.textContent?.trim();
+  const heading = extractVisibleMarkdownText(
+    answer?.querySelector(READER_HEADING_SELECTOR),
+  );
+  const paragraph = extractVisibleMarkdownText(answer?.querySelector("p"));
   const firstSentence = paragraph
     ?.split(/[。！？!?]|\.(?=\s|$)/u, 1)[0]
     ?.trim();
