@@ -1499,11 +1499,31 @@ export async function stopChatSearchBackfillForShutdown(): Promise<void> {
   await stopExistingSearchBackfillForShutdown(chatManager);
 }
 
+function queryLibraryPaneElement(
+  mainWindow: Window,
+  selector: string,
+): HTMLElement | null {
+  const pane =
+    (
+      mainWindow as Window & {
+        ZoteroPane?: { libraryView?: ParentNode | null };
+      }
+    ).ZoteroPane ??
+    (Zotero.getActiveZoteroPane?.() as
+      | { libraryView?: ParentNode | null }
+      | undefined);
+  const libraryView = pane?.libraryView;
+  return (
+    (libraryView?.querySelector(selector) as HTMLElement | null) ??
+    (mainWindow.document.querySelector(selector) as HTMLElement | null)
+  );
+}
+
 /**
  * Get the current sidebar element based on active tab
  * Tab types: 'library', 'reader', 'note'
  * - reader and note tabs use #zotero-context-pane
- * - library tab uses #zotero-item-pane
+ * - library tab uses #zotero-item-pane (scoped to active <library-view> in Zotero 11)
  */
 function getSidebar(): HTMLElement | null {
   const mainWindow = Zotero.getMainWindow() as Window & {
@@ -1512,17 +1532,19 @@ function getSidebar(): HTMLElement | null {
   const currentTab = mainWindow.Zotero_Tabs?.selectedType;
   // Both 'reader' and 'note' tabs use context pane
   const useContextPane = currentTab === "reader" || currentTab === "note";
-  const paneName = useContextPane
-    ? "#zotero-context-pane"
-    : "#zotero-item-pane";
-  return mainWindow.document.querySelector(paneName) as HTMLElement | null;
+  if (useContextPane) {
+    return mainWindow.document.querySelector(
+      "#zotero-context-pane",
+    ) as HTMLElement | null;
+  }
+  return queryLibraryPaneElement(mainWindow, "#zotero-item-pane");
 }
 
 /**
  * Get the splitter element
  * Tab types: 'library', 'reader', 'note'
  * - reader and note tabs use #zotero-context-splitter
- * - library tab uses #zotero-items-splitter
+ * - library tab uses #zotero-items-splitter (scoped to active <library-view> in Zotero 11)
  */
 function getSplitter(): HTMLElement | null {
   const mainWindow = Zotero.getMainWindow() as Window & {
@@ -1531,10 +1553,12 @@ function getSplitter(): HTMLElement | null {
   const currentTab = mainWindow.Zotero_Tabs?.selectedType;
   // Both 'reader' and 'note' tabs use context splitter
   const useContextSplitter = currentTab === "reader" || currentTab === "note";
-  const splitterName = useContextSplitter
-    ? "#zotero-context-splitter"
-    : "#zotero-items-splitter";
-  return mainWindow.document.querySelector(splitterName) as HTMLElement | null;
+  if (useContextSplitter) {
+    return mainWindow.document.querySelector(
+      "#zotero-context-splitter",
+    ) as HTMLElement | null;
+  }
+  return queryLibraryPaneElement(mainWindow, "#zotero-items-splitter");
 }
 
 /**
@@ -2735,10 +2759,14 @@ export function togglePanel(source: ChatPanelOpenSource = "unknown"): void {
 }
 
 /**
- * Register toolbar button
+ * Register toolbar button on a main window (supports Zotero 11 multi-window)
  */
-export function registerToolbarButton(): void {
-  const doc = Zotero.getMainWindow().document;
+export function registerToolbarButton(targetWin?: Window): void {
+  const win = targetWin ?? Zotero.getMainWindow();
+  const doc = win?.document;
+  if (!doc) {
+    return;
+  }
 
   const existingButton = doc.getElementById(
     `${config.addonRef}-toolbar-button`,
@@ -2788,21 +2816,26 @@ export function registerToolbarButton(): void {
 
   // Initialize guide prefs and show guide if needed
   Guide.initPrefs();
-  setTimeout(() => {
-    Guide.showToolbarGuideIfNeed(Zotero.getMainWindow());
+  win.setTimeout(() => {
+    Guide.showToolbarGuideIfNeed(win as _ZoteroTypes.MainWindow);
   }, 500);
 
   ztoolkit.log("Toolbar button registered", button);
 }
 
 /**
- * Unregister toolbar button
+ * Unregister toolbar button from a specific main window, or all main windows when omitted
  */
-export function unregisterToolbarButton(): void {
-  const doc = Zotero.getMainWindow().document;
-  const button = doc.getElementById(`${config.addonRef}-toolbar-button`);
-  if (button) {
-    button.remove();
+export function unregisterToolbarButton(targetWin?: Window): void {
+  if (targetWin) {
+    targetWin.document
+      ?.getElementById(`${config.addonRef}-toolbar-button`)
+      ?.remove();
+    return;
+  }
+
+  for (const win of Zotero.getMainWindows()) {
+    win.document?.getElementById(`${config.addonRef}-toolbar-button`)?.remove();
   }
 
   // Unregister global tab notifier

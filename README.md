@@ -7,7 +7,7 @@
   </p>
 
   <p>
-    <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-8+-2f855a?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 8+" /></a>
+    <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-8--11-2f855a?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 8–11" /></a>
     <a href="https://github.com/xutaoya/paper-mind/releases"><img src="https://img.shields.io/github/v/release/xutaoya/paper-mind?style=flat-square&label=Release" alt="Latest release" /></a>
     <a href="https://zotero-chinese.com/plugins/"><img src="https://img.shields.io/badge/Zotero%20中文社区-插件商店-0969da?style=flat-square" alt="Zotero 中文社区插件商店" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg?style=flat-square" alt="License: AGPL v3" /></a>
@@ -163,7 +163,7 @@ https://github.com/user-attachments/assets/5dc631f9-df61-400c-b1d0-317ee9c766eb
 ## 安装
 
 > [!TIP]
-> **版本要求**：适配 **Zotero 8+**（`manifest.json` 要求 `7.999` – `10.0.*`）。插件 ID 与上游不同，已安装原版的用户可直接共存安装，互不冲突。
+> **版本要求**：适配 **Zotero 8 – 11**（`manifest.json` 声明 `7.999` – `11.0.*`，已适配 Zotero 11 多窗口与多文库标签页）。插件 ID 与上游不同，已安装原版的用户可直接共存安装，互不冲突。
 
 ### 方式一：Zotero 中文社区插件商店（推荐）
 

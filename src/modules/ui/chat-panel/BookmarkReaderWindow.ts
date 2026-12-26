@@ -1189,8 +1189,9 @@ export async function openBookmarkReader(
   const left = mainWindow.screenX + (mainWindow.outerWidth - width) / 2;
   const top = mainWindow.screenY + (mainWindow.outerHeight - height) / 2;
 
+  const readerUrl = `chrome://${config.addonRef}/content/bookmark-reader.xhtml`;
   const win = mainWindow.openDialog(
-    `chrome://${config.addonRef}/content/bookmark-reader.xhtml`,
+    readerUrl,
     READER_WINDOW_NAME,
     `chrome,centerscreen,resizable=yes,width=${width},height=${height},left=${left},top=${top}`,
   );
@@ -1202,22 +1203,32 @@ export async function openBookmarkReader(
   readerWindow = win;
 
   const onReady = () => {
-    if (win.closed) {
+    if (win.closed || readerWindow !== win) {
       return;
     }
     mountReaderWindow(win, state);
     bringReaderWindowToFront(win);
   };
 
-  win.addEventListener("unload", () => {
+  win.addEventListener("unload", (event) => {
     if (readerWindow !== win) {
+      return;
+    }
+    // Gecko unloads the initial about:blank document before loading readerUrl.
+    if (
+      (event.target as Document | null)?.documentURI !== readerUrl &&
+      !win.closed
+    ) {
       return;
     }
     const actions = activeOpenState?.actions;
     finalizeBookmarkReaderClose(actions);
   });
 
-  if (win.document.readyState === "complete") {
+  if (
+    win.document.readyState === "complete" &&
+    Boolean(win.document.getElementById(READER_HOST_ID))
+  ) {
     onReady();
   } else {
     win.addEventListener("load", onReady, { once: true });

@@ -8,6 +8,7 @@ import {
   registerToolbarButton,
   stopChatSearchBackfillForShutdown,
   unregisterChatPanel,
+  unregisterToolbarButton,
   togglePanel,
 } from "./modules/ui";
 import { getAuthManager, destroyAuthManager } from "./modules/auth";
@@ -134,57 +135,82 @@ async function onStartup() {
   });
 }
 
+let globalWindowUIRegistered = false;
+
 async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
-  addon.data.ztoolkit = createZToolkit();
+  if (!addon.data.ztoolkit) {
+    addon.data.ztoolkit = createZToolkit();
+  }
 
   win.MozXULElement.insertFTLIfNeeded(
     `${addon.data.config.addonRef}-mainWindow.ftl`,
   );
 
-  // Register stylesheet
+  // Register stylesheet idempotently per main window
   const doc = win.document;
-  const styles = ztoolkit.UI.createElement(doc, "link", {
-    properties: {
-      type: "text/css",
-      rel: "stylesheet",
-      href: `chrome://${addon.data.config.addonRef}/content/zoteroPane.css`,
-    },
-  });
-  doc.documentElement?.appendChild(styles);
+  const styleId = `${addon.data.config.addonRef}-zotero-pane-style`;
+  if (!doc.getElementById(styleId)) {
+    const styles = ztoolkit.UI.createElement(doc, "link", {
+      id: styleId,
+      properties: {
+        type: "text/css",
+        rel: "stylesheet",
+        href: `chrome://${addon.data.config.addonRef}/content/zoteroPane.css`,
+      },
+    });
+    doc.documentElement?.appendChild(styles);
+  }
 
-  // Register toolbar button for chat panel
+  // Register toolbar button for chat panel on this window
   try {
-    registerToolbarButton();
+    registerToolbarButton(win);
   } catch (error) {
     ztoolkit.log("Failed to register toolbar button:", error);
   }
 
-  // Register AISummary menus (must be after createZToolkit)
-  getAISummaryService().registerMenus();
+  // Register singleton global menus/trackers once (Zotero 11 may open multiple main windows)
+  if (!globalWindowUIRegistered) {
+    globalWindowUIRegistered = true;
 
-  // Register reader-side chat entry points (selection popup + annotation menu)
-  registerReaderChatEntries();
-  registerLibraryChatScopeMenus();
-  startReadingStatsTracker();
+    // Register AISummary menus (must be after createZToolkit)
+    getAISummaryService().registerMenus();
 
-  // Register Chat Panel menu in Tools menu
-  ztoolkit.Menu.register("menuTools", {
-    tag: "menuitem",
-    id: "paperchat-chat-menuitem",
-    label: getString("chat-menu-open"),
-    icon: `chrome://${addon.data.config.addonRef}/content/icons/favicon.svg`,
-    commandListener: () => {
-      togglePanel("menu");
-    },
-  });
+    // Register reader-side chat entry points (selection popup + annotation menu)
+    registerReaderChatEntries();
+    registerLibraryChatScopeMenus();
+    startReadingStatsTracker();
+
+    // Register Chat Panel menu in Tools menu
+    ztoolkit.Menu.register("menuTools", {
+      tag: "menuitem",
+      id: "paperchat-chat-menuitem",
+      label: getString("chat-menu-open"),
+      icon: `chrome://${addon.data.config.addonRef}/content/icons/favicon.svg`,
+      commandListener: () => {
+        togglePanel("menu");
+      },
+    });
+  }
 }
 
-async function onMainWindowUnload(_win: Window): Promise<void> {
-  ztoolkit.unregisterAll();
-  addon.data.dialog?.window?.close();
+async function onMainWindowUnload(win: Window): Promise<void> {
+  win.document
+    ?.getElementById(`${addon.data.config.addonRef}-zotero-pane-style`)
+    ?.remove();
+  unregisterToolbarButton(win);
+
+  const remainingMainWindows = Zotero.getMainWindows().filter(
+    (candidate) => candidate !== win && !candidate.closed,
+  );
+  if (remainingMainWindows.length === 0) {
+    globalWindowUIRegistered = false;
+    ztoolkit.unregisterAll();
+    addon.data.dialog?.window?.close();
+  }
 }
 
 async function onShutdown(): Promise<void> {
+  globalWindowUIRegistered = false;
   ztoolkit.unregisterAll();
   ztoolkit.Menu.unregister("paperchat-chat-menuitem");
   getAISummaryService().unregisterMenus();
